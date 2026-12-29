@@ -1,0 +1,551 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AlertTriangle, ChevronLeft, Link2, ShieldCheck } from 'lucide-react-native';
+
+import { ExerciseMannequin } from '../../src/components/ExerciseMannequin';
+import { Badge, Card, EmptyState, PrimaryButton, SectionTitle, TierBadge } from '../../src/components/ui';
+import {
+  getExerciseById,
+  getJointFriendlyAlternatives,
+  getPrerequisites,
+} from '../../src/data/exercises';
+import { useAppState } from '../../src/state/AppState';
+import { colors, radius, spacing } from '../../src/theme';
+
+type Tab = 'how' | 'mistakes' | 'safety';
+
+export default function ExerciseDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { profile, progress, markMastered } = useAppState();
+  const [tab, setTab] = useState<Tab>('how');
+  const [activeMistakeId, setActiveMistakeId] = useState<string | null>(null);
+
+  const exercise = useMemo(() => (id ? getExerciseById(id) : undefined), [id]);
+
+  if (!exercise) {
+    return (
+      <View style={styles.screen}>
+        <EmptyState title="Exercise not found" message="This exercise is not in the database." />
+      </View>
+    );
+  }
+
+  const criteria = exercise.mastery_criteria;
+  const prerequisites = getPrerequisites(exercise);
+  const alternatives = getJointFriendlyAlternatives(exercise);
+  const mastered = progress.exerciseProgress[exercise.exercise_id]?.mastered ?? false;
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.navBar}>
+        <Pressable onPress={() => router.back()} style={styles.backButton} accessibilityRole="button">
+          <ChevronLeft size={22} color={colors.text} />
+        </Pressable>
+        <Text style={styles.navTitle} numberOfLines={1}>
+          {exercise.name}
+        </Text>
+        <View style={styles.backButton} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.headerBlock}>
+          <Text style={styles.title}>{exercise.name}</Text>
+          <View style={styles.badgeRow}>
+            <TierBadge tier={exercise.difficulty_tier} />
+            <Badge label={`LEVEL ${exercise.level}`} small />
+            <Badge label={exercise.movement_pattern.replace('_', ' ')} tone="info" small />
+            {mastered ? <Badge label="MASTERED" tone="accent" small /> : null}
+          </View>
+        </View>
+
+        <Card style={styles.mannequinCard}>
+          <ExerciseMannequin
+            animation={exercise.animation}
+            activeMistakeId={activeMistakeId}
+            width={250}
+            height={280}
+          />
+          <View style={styles.chipWrap}>
+            <Pressable
+              onPress={() => setActiveMistakeId(null)}
+              style={[styles.modeChip, !activeMistakeId && styles.modeChipActive]}
+              accessibilityRole="button"
+            >
+              <Text
+                style={[
+                  styles.modeChipText,
+                  !activeMistakeId && styles.modeChipTextActive,
+                ]}
+              >
+                Correct Form
+              </Text>
+            </Pressable>
+            {exercise.common_mistakes.map((mistake) => (
+              <Pressable
+                key={mistake.mistake_id}
+                onPress={() => setActiveMistakeId(mistake.mistake_id)}
+                style={[
+                  styles.modeChip,
+                  styles.modeChipMistake,
+                  activeMistakeId === mistake.mistake_id && styles.modeChipMistakeActive,
+                ]}
+                accessibilityRole="button"
+              >
+                <Text
+                  style={[
+                    styles.modeChipText,
+                    styles.modeChipTextMistake,
+                    activeMistakeId === mistake.mistake_id && styles.modeChipTextMistakeActive,
+                  ]}
+                >
+                  {mistake.title}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {activeMistakeId ? (
+            <View style={styles.mistakeBanner}>
+              <AlertTriangle size={15} color={colors.danger} />
+              <Text style={styles.mistakeBannerText}>
+                Showing what goes wrong — red joints highlight the fault.
+              </Text>
+            </View>
+          ) : null}
+        </Card>
+
+        <SectionTitle title="Targets" />
+        <Card style={styles.statsGrid}>
+          <Stat label="Sets" value={String(criteria.sets)} />
+          <Stat label="Reps" value={criteria.reps === null ? '—' : String(criteria.reps)} />
+          <Stat
+            label="Hold"
+            value={criteria.hold_seconds === null ? '—' : `${criteria.hold_seconds}s`}
+          />
+          <Stat label="Rest" value={`${criteria.rest_seconds}s`} />
+          <Stat label="Tempo" value={criteria.tempo} wide />
+          <Stat label="XP reward" value={`+${exercise.base_xp}`} tone="accent" />
+        </Card>
+
+        <View style={styles.tabs}>
+          {(
+            [
+              ['how', 'How To'],
+              ['mistakes', 'Common Mistakes'],
+              ['safety', 'Safety'],
+            ] as [Tab, string][]
+          ).map(([key, label]) => (
+            <Pressable
+              key={key}
+              onPress={() => setTab(key)}
+              style={[styles.tab, tab === key && styles.tabActive]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {tab === 'how' ? (
+          <Card style={styles.card}>
+            <GuideBlock title="Setup" items={exercise.form_guide.setup_steps} />
+            <GuideBlock title="Execution cues" items={exercise.form_guide.execution_cues} />
+            <View style={styles.divider} />
+            <Text style={styles.guideLabel}>Breathing</Text>
+            <Text style={styles.guideText}>{exercise.form_guide.breathing}</Text>
+            <Text style={styles.guideLabel}>Muscles to feel</Text>
+            <Text style={styles.guideText}>{exercise.form_guide.muscles_to_feel}</Text>
+            <Text style={[styles.guideLabel, { color: colors.warn }]}>Avoid feeling</Text>
+            <Text style={styles.guideText}>{exercise.form_guide.avoid_feeling}</Text>
+            <View style={styles.divider} />
+            <Text style={styles.guideLabel}>Skip test</Text>
+            <Text style={styles.guideText}>{exercise.skip_test_description}</Text>
+            <Text style={styles.guideLabel}>Primary muscles</Text>
+            <View style={styles.badgeRow}>
+              {exercise.primary_muscles.map((muscle) => (
+                <Badge key={muscle} label={muscle.replace(/_/g, ' ')} tone="accent" small />
+              ))}
+            </View>
+            <Text style={styles.guideLabel}>Secondary muscles</Text>
+            <View style={styles.badgeRow}>
+              {exercise.secondary_muscles.map((muscle) => (
+                <Badge key={muscle} label={muscle.replace(/_/g, ' ')} small />
+              ))}
+            </View>
+          </Card>
+        ) : null}
+
+        {tab === 'mistakes' ? (
+          <View style={styles.mistakeList}>
+            {exercise.common_mistakes.map((mistake) => (
+              <Pressable
+                key={mistake.mistake_id}
+                onPress={() => setActiveMistakeId(mistake.mistake_id)}
+                style={({ pressed }) => [pressed && { opacity: 0.75 }]}
+              >
+                <Card style={styles.card}>
+                  <View style={styles.mistakeHeader}>
+                    <AlertTriangle size={16} color={colors.danger} />
+                    <Text style={styles.mistakeTitle}>{mistake.title}</Text>
+                  </View>
+                  <Text style={styles.guideLabel}>Why it matters</Text>
+                  <Text style={styles.guideText}>{mistake.why_it_matters}</Text>
+                  <Text style={styles.guideLabel}>Fix</Text>
+                  <Text style={[styles.guideText, { color: colors.accent }]}>{mistake.fix}</Text>
+                  <View style={styles.badgeRow}>
+                    {mistake.broken_joints.map((joint) => (
+                      <Badge key={joint} label={joint.replace(/_/g, ' ')} tone="danger" small />
+                    ))}
+                  </View>
+                </Card>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
+        {tab === 'safety' ? (
+          <View style={styles.mistakeList}>
+            <Card style={styles.card}>
+              <View style={styles.mistakeHeader}>
+                <ShieldCheck size={16} color={colors.warn} />
+                <Text style={styles.mistakeTitle}>Safety notes</Text>
+              </View>
+              <Text style={styles.guideText}>{exercise.skip_test_description}</Text>
+              <Text style={styles.guideLabel}>Contraindications</Text>
+              <View style={styles.badgeRow}>
+                {exercise.contraindication_tags.length === 0 ? (
+                  <Badge label="None recorded" tone="accent" small />
+                ) : (
+                  exercise.contraindication_tags.map((tag) => (
+                    <Badge key={tag} label={tag.replace(/_/g, ' ')} tone="warn" small />
+                  ))
+                )}
+              </View>
+              {exercise.is_straight_arm_tendon_intensive ? (
+                <Text style={[styles.guideText, { color: colors.warn }]}>
+                  Straight-arm tendon intensive — keep reps low and stop at any tendon pain.
+                </Text>
+              ) : null}
+              {!exercise.age_safe_under_18 ? (
+                <Text style={[styles.guideText, { color: colors.danger }]}>
+                  Not recommended under 18.
+                </Text>
+              ) : null}
+            </Card>
+
+            {prerequisites.length > 0 ? (
+              <Card style={styles.card}>
+                <Text style={styles.mistakeTitle}>Prerequisites</Text>
+                {prerequisites.map((prereq) => (
+                  <Pressable
+                    key={prereq.exercise_id}
+                    onPress={() => router.push(`/exercise/${prereq.exercise_id}`)}
+                    style={styles.linkRow}
+                  >
+                    <Link2 size={14} color={colors.info} />
+                    <Text style={styles.linkText}>{prereq.name}</Text>
+                  </Pressable>
+                ))}
+              </Card>
+            ) : null}
+
+            <Card style={styles.card}>
+              <Text style={styles.mistakeTitle}>Joint-friendly alternatives</Text>
+              {alternatives.length === 0 ? (
+                <Text style={styles.guideText}>No alternatives recorded for this exercise.</Text>
+              ) : (
+                alternatives.map((alt) => (
+                  <Pressable
+                    key={alt.exercise_id}
+                    onPress={() => router.push(`/exercise/${alt.exercise_id}`)}
+                    style={styles.linkRow}
+                  >
+                    <Link2 size={14} color={colors.info} />
+                    <View style={styles.linkTextWrap}>
+                      <Text style={styles.linkText}>{alt.name}</Text>
+                      <Text style={styles.linkMeta}>
+                        {alt.level} · {alt.difficulty_tier}
+                        {profile.activePainTags.length > 0 ? ' · adapts to your pain tags' : ''}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))
+              )}
+            </Card>
+
+            <PrimaryButton
+              label={mastered ? 'Already mastered' : 'Mark as mastered'}
+              onPress={() => markMastered(exercise.exercise_id)}
+              disabled={mastered}
+            />
+          </View>
+        ) : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+function GuideBlock({ title, items }: { title: string; items: string[] }) {
+  return (
+    <View style={styles.guideBlock}>
+      <Text style={styles.guideLabel}>{title}</Text>
+      {items.map((item, index) => (
+        <View key={`${title}-${index}`} style={styles.bulletRow}>
+          <View style={styles.bullet} />
+          <Text style={styles.guideText}>{item}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  tone,
+  wide,
+}: {
+  label: string;
+  value: string;
+  tone?: 'accent';
+  wide?: boolean;
+}) {
+  return (
+    <View style={[styles.stat, wide && styles.statWide]}>
+      <Text style={[styles.statValue, tone === 'accent' && { color: colors.accent }]}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
+  navBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navTitle: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+    flex: 1,
+    textAlign: 'center',
+  },
+  content: {
+    paddingHorizontal: spacing.lg,
+  },
+  headerBlock: {
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: '800',
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  mannequinCard: {
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.lg,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  modeChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.cardAlt,
+    minHeight: 36,
+    justifyContent: 'center',
+  },
+  modeChipActive: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentDim,
+  },
+  modeChipMistake: {
+    borderColor: colors.dangerDim,
+  },
+  modeChipMistakeActive: {
+    borderColor: colors.danger,
+    backgroundColor: colors.dangerDim,
+  },
+  modeChipText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  modeChipTextActive: {
+    color: colors.accent,
+  },
+  modeChipTextMistake: {
+    color: colors.textMuted,
+  },
+  modeChipTextMistakeActive: {
+    color: colors.danger,
+  },
+  mistakeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.dangerDim,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+  },
+  mistakeBannerText: {
+    color: colors.danger,
+    fontSize: 12,
+    flex: 1,
+  },
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  stat: {
+    width: '30%',
+    minWidth: 90,
+    flexGrow: 1,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  statWide: {
+    width: '62%',
+  },
+  statValue: {
+    color: colors.text,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  statLabel: {
+    color: colors.textFaint,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  tabs: {
+    flexDirection: 'row',
+    backgroundColor: colors.card,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 4,
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+    gap: 4,
+  },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: radius.sm,
+  },
+  tabActive: {
+    backgroundColor: colors.cardAlt,
+  },
+  tabText: {
+    color: colors.textFaint,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  tabTextActive: {
+    color: colors.text,
+  },
+  card: {
+    gap: spacing.sm,
+  },
+  mistakeList: {
+    gap: spacing.md,
+  },
+  guideBlock: {
+    gap: 4,
+  },
+  guideLabel: {
+    color: colors.textFaint,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    marginTop: spacing.sm,
+  },
+  guideText: {
+    color: colors.text,
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    alignItems: 'flex-start',
+  },
+  bullet: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: colors.accent,
+    marginTop: 8,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.border,
+    marginVertical: spacing.sm,
+  },
+  mistakeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  mistakeTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: 6,
+    minHeight: 32,
+  },
+  linkTextWrap: {
+    flex: 1,
+  },
+  linkText: {
+    color: colors.info,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  linkMeta: {
+    color: colors.textFaint,
+    fontSize: 11,
+  },
+});

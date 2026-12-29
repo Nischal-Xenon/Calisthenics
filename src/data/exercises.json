@@ -1,0 +1,2691 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Validated foundational calisthenics starter database (Levels 1-5) for offline deterministic DAG routing and 2D vector mannequin animation.",
+  "allowed_enums": {
+    "movement_pattern": [
+      "push",
+      "pull",
+      "core",
+      "legs",
+      "handstand_press",
+      "bridges_mobility",
+      "wrist_prep"
+    ],
+    "difficulty_tier": [
+      "easy",
+      "medium",
+      "hard",
+      "elite"
+    ],
+    "equipment_required": [
+      "none",
+      "wall",
+      "elevated_surface",
+      "pullup_bar",
+      "parallel_bars",
+      "rings",
+      "resistance_band"
+    ],
+    "contraindication_tags": [
+      "wrist_pain",
+      "shoulder_impingement",
+      "lower_back_pain",
+      "knee_pain",
+      "elbow_tendonitis",
+      "hypertension_inversion"
+    ]
+  },
+  "exercises": [
+    {
+      "exercise_id": "wrist_01_gentle_circles",
+      "name": "Gentle Wrist Circles",
+      "movement_pattern": "wrist_prep",
+      "level": 1,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "wrist_flexors",
+        "wrist_extensors"
+      ],
+      "secondary_muscles": [
+        "forearms"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [],
+      "contraindication_tags": [],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 2,
+        "reps": 10,
+        "hold_seconds": null,
+        "rest_seconds": 30,
+        "tempo": "slow_controlled"
+      },
+      "skip_test_description": "Perform 10 smooth, pain-free circles in each direction with zero clicking or sharp discomfort.",
+      "form_guide": {
+        "breathing": "Breathe normally and keep shoulders relaxed.",
+        "setup_steps": [
+          "Interlace fingers softly or keep hands in loose fists in front of your chest.",
+          "Keep elbows gently bent near your ribs."
+        ],
+        "execution_cues": [
+          "Trace slow, full circles through the wrists without moving your shoulders.",
+          "Reverse direction after completing the target reps."
+        ],
+        "muscles_to_feel": "Gentle warmth around the wrists and forearms.",
+        "avoid_feeling": "Sharp pinching, numbness, or joint pain."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "rushing_circles",
+          "title": "Spinning wrists too fast",
+          "why_it_matters": "Fast momentum skips tight end-ranges where joints need warming up.",
+          "fix": "Take about 2 full seconds per circle.",
+          "broken_joints": [
+            "wrist"
+          ]
+        },
+        {
+          "mistake_id": "shrugging_shoulders",
+          "title": "Shrugging shoulders up toward ears",
+          "why_it_matters": "Creates unnecessary neck tension during a simple warm-up.",
+          "fix": "Drop shoulders down and keep elbows steady.",
+          "broken_joints": [
+            "shoulder",
+            "neck"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "front",
+        "prop": "floor",
+        "cycle_ms": 2200,
+        "highlight_joints": [
+          "wrist"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": 15,
+            "elbow": 85,
+            "wrist": -25,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.25,
+            "shoulder": 15,
+            "elbow": 85,
+            "wrist": 0,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.5,
+            "shoulder": 15,
+            "elbow": 85,
+            "wrist": 25,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.75,
+            "shoulder": 15,
+            "elbow": 85,
+            "wrist": 0,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": 15,
+            "elbow": 85,
+            "wrist": -25,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "shrugging_shoulders",
+            "highlight_joints": [
+              "shoulder",
+              "neck"
+            ],
+            "override": {
+              "shoulder": 35
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "wrist_02_quadruped_rocks",
+      "name": "Quadruped Wrist Rocks",
+      "movement_pattern": "wrist_prep",
+      "level": 2,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "wrist_flexors",
+        "wrist_extensors"
+      ],
+      "secondary_muscles": [
+        "forearms",
+        "anterior_deltoid"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "wrist_01_gentle_circles"
+      ],
+      "joint_friendly_alt_ids": [
+        "wrist_01_gentle_circles"
+      ],
+      "contraindication_tags": [
+        "wrist_pain"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 2,
+        "reps": 10,
+        "hold_seconds": null,
+        "rest_seconds": 30,
+        "tempo": "2-1-2-0"
+      },
+      "skip_test_description": "Perform 2 sets of 10 slow forward-and-back rocks on hands and knees with straight elbows and zero wrist pain.",
+      "form_guide": {
+        "breathing": "Inhale gently leaning forward, exhale rocking back.",
+        "setup_steps": [
+          "Start on hands and knees with wrists directly under shoulders and fingers spread wide.",
+          "Grip the floor lightly with your fingertips."
+        ],
+        "execution_cues": [
+          "Keep elbows locked straight without hyperextending.",
+          "Lean forward only until you feel a mild stretch in the wrists, pause 1 second, then rock back."
+        ],
+        "muscles_to_feel": "Light stretch in the front of the wrists and forearms.",
+        "avoid_feeling": "Pinching at the back of the wrist."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "bending_elbows",
+          "title": "Bending elbows as you lean",
+          "why_it_matters": "Removes the controlled load from the wrist joint.",
+          "fix": "Keep arms straight and lean only as far as comfortable.",
+          "broken_joints": [
+            "elbow"
+          ]
+        },
+        {
+          "mistake_id": "leaning_too_far",
+          "title": "Pushing past pain range",
+          "why_it_matters": "Overloads wrist cartilage and developing growth plates.",
+          "fix": "Stop just short of discomfort; reduce the lean angle.",
+          "broken_joints": [
+            "wrist"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2800,
+        "highlight_joints": [
+          "wrist"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -90,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 90,
+            "knee": 90
+          },
+          {
+            "t": 0.45,
+            "shoulder": -70,
+            "elbow": 180,
+            "wrist": 110,
+            "hip": 100,
+            "knee": 90
+          },
+          {
+            "t": 0.65,
+            "shoulder": -70,
+            "elbow": 180,
+            "wrist": 110,
+            "hip": 100,
+            "knee": 90
+          },
+          {
+            "t": 1.0,
+            "shoulder": -90,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 90,
+            "knee": 90
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "bending_elbows",
+            "highlight_joints": [
+              "elbow"
+            ],
+            "override": {
+              "elbow": 145
+            }
+          },
+          {
+            "mistake_id": "leaning_too_far",
+            "highlight_joints": [
+              "wrist"
+            ],
+            "override": {
+              "wrist": 130,
+              "shoulder": -55
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "wrist_03_scapular_pushup",
+      "name": "Scapular Push-ups (Quadruped or Wall)",
+      "movement_pattern": "wrist_prep",
+      "level": 2,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "serratus_anterior",
+        "rhomboids"
+      ],
+      "secondary_muscles": [
+        "middle_trapezius",
+        "anterior_deltoid"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "wrist_01_gentle_circles"
+      ],
+      "joint_friendly_alt_ids": [
+        "pull_02_wall_slide"
+      ],
+      "contraindication_tags": [
+        "wrist_pain"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 2,
+        "reps": 12,
+        "hold_seconds": null,
+        "rest_seconds": 45,
+        "tempo": "2-1-2-1"
+      },
+      "skip_test_description": "Complete 2 sets of 12 smooth scapular protraction/retraction reps with straight arms and a steady lower back.",
+      "form_guide": {
+        "breathing": "Exhale as you push shoulder blades apart, inhale as you bring them together.",
+        "setup_steps": [
+          "Start on hands and knees (or hands on a wall if wrists are sensitive).",
+          "Keep arms straight and brace your core lightly."
+        ],
+        "execution_cues": [
+          "Let your chest sink slightly so shoulder blades squeeze together.",
+          "Push the floor away so your upper back gently rounds and shoulder blades glide wide."
+        ],
+        "muscles_to_feel": "Muscles around the shoulder blades and ribs (serratus anterior).",
+        "avoid_feeling": "Lower back arching or elbows bending."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "bending_elbows",
+          "title": "Turning it into a mini push-up",
+          "why_it_matters": "Bending the elbows lets triceps take over from the serratus anterior.",
+          "fix": "Lock elbows gently and move only through the shoulder blades.",
+          "broken_joints": [
+            "elbow"
+          ]
+        },
+        {
+          "mistake_id": "sagging_lumbar",
+          "title": "Arching the lower back instead of moving shoulders",
+          "why_it_matters": "Fakes movement without training scapular control.",
+          "fix": "Keep ribs gently tucked and pelvis completely still.",
+          "broken_joints": [
+            "lower_back",
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2600,
+        "highlight_joints": [
+          "shoulder"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -90,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 90,
+            "knee": 90
+          },
+          {
+            "t": 0.45,
+            "shoulder": -82,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 90,
+            "knee": 90
+          },
+          {
+            "t": 0.75,
+            "shoulder": -96,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 90,
+            "knee": 90
+          },
+          {
+            "t": 1.0,
+            "shoulder": -90,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 90,
+            "knee": 90
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "bending_elbows",
+            "highlight_joints": [
+              "elbow"
+            ],
+            "override": {
+              "elbow": 140
+            }
+          },
+          {
+            "mistake_id": "sagging_lumbar",
+            "highlight_joints": [
+              "lower_back",
+              "hip"
+            ],
+            "override": {
+              "hip": 115
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "push_01_wall_pushup",
+      "name": "Wall Push-ups",
+      "movement_pattern": "push",
+      "level": 1,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "pectoralis_major",
+        "triceps_brachii"
+      ],
+      "secondary_muscles": [
+        "anterior_deltoid",
+        "serratus_anterior",
+        "rectus_abdominis"
+      ],
+      "equipment_required": [
+        "wall"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [
+        "wrist_03_scapular_pushup"
+      ],
+      "contraindication_tags": [
+        "wrist_pain"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 15,
+        "hold_seconds": null,
+        "rest_seconds": 60,
+        "tempo": "2-1-1-0"
+      },
+      "skip_test_description": "Perform 3 controlled sets of 15 full-range wall push-ups keeping a straight body line.",
+      "form_guide": {
+        "breathing": "Inhale leaning toward the wall, exhale pushing back.",
+        "setup_steps": [
+          "Stand about an arm's length from a wall with feet hip-width apart.",
+          "Place palms flat at chest height, slightly wider than shoulders."
+        ],
+        "execution_cues": [
+          "Keep elbows angled roughly 45 degrees from your torso.",
+          "Lower your chest smoothly toward the wall, pause, then press back to straight arms."
+        ],
+        "muscles_to_feel": "Chest, front shoulders, and back of the arms.",
+        "avoid_feeling": "Lower back sagging or sharp wrist pinching."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "hips_sagging",
+          "title": "Hips dropping toward the wall first",
+          "why_it_matters": "Loses core tension and strains the lower back.",
+          "fix": "Squeeze glutes and move your whole body like a rigid board.",
+          "broken_joints": [
+            "hip",
+            "lower_back"
+          ]
+        },
+        {
+          "mistake_id": "elbows_flared",
+          "title": "Flaring elbows straight out to 90 degrees",
+          "why_it_matters": "Increases unnecessary stress on the front of the shoulder.",
+          "fix": "Tuck elbows closer to a 45-degree angle.",
+          "broken_joints": [
+            "shoulder",
+            "elbow"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "wall",
+        "cycle_ms": 2400,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 100,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": -45,
+            "elbow": 95,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.65,
+            "shoulder": -45,
+            "elbow": 95,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 100,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "hips_sagging",
+            "highlight_joints": [
+              "hip",
+              "lower_back"
+            ],
+            "override": {
+              "hip": 152
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "push_02_incline_pushup",
+      "name": "Incline Push-ups",
+      "movement_pattern": "push",
+      "level": 2,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "pectoralis_major",
+        "triceps_brachii"
+      ],
+      "secondary_muscles": [
+        "anterior_deltoid",
+        "rectus_abdominis"
+      ],
+      "equipment_required": [
+        "elevated_surface"
+      ],
+      "prerequisite_ids": [
+        "push_01_wall_pushup"
+      ],
+      "joint_friendly_alt_ids": [
+        "push_01_wall_pushup"
+      ],
+      "contraindication_tags": [
+        "wrist_pain",
+        "shoulder_impingement"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 12,
+        "hold_seconds": null,
+        "rest_seconds": 60,
+        "tempo": "2-1-1-0"
+      },
+      "skip_test_description": "Perform 3 sets of 12 chest-to-surface reps on a sturdy knee-to-hip-high surface with a straight body line.",
+      "form_guide": {
+        "breathing": "Inhale on the descent, exhale while pressing up.",
+        "setup_steps": [
+          "Place hands shoulder-width apart on a sturdy bench, counter, or box.",
+          "Step feet back until head, hips, and heels form a straight line."
+        ],
+        "execution_cues": [
+          "Keep elbows angled back at roughly 45 degrees.",
+          "Touch your lower chest toward the edge, then press through the full range."
+        ],
+        "muscles_to_feel": "Chest, triceps, front shoulders, and braced abs.",
+        "avoid_feeling": "Lower back arching or shoulders shrugging up."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "sagging_hips",
+          "title": "Sagging hips / arched lower back",
+          "why_it_matters": "Loads the lumbar spine and cuts core activation.",
+          "fix": "Tuck your tailbone slightly and tighten your glutes before every rep.",
+          "broken_joints": [
+            "hip",
+            "lower_back"
+          ]
+        },
+        {
+          "mistake_id": "head_jutting",
+          "title": "Leading down with your chin/head",
+          "why_it_matters": "Shortens range of motion and strains the neck.",
+          "fix": "Keep your chin gently tucked and aim your chest to the surface.",
+          "broken_joints": [
+            "neck"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "box",
+        "cycle_ms": 2500,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -70,
+            "elbow": 180,
+            "wrist": 95,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": -35,
+            "elbow": 90,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.65,
+            "shoulder": -35,
+            "elbow": 90,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": -70,
+            "elbow": 180,
+            "wrist": 95,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "sagging_hips",
+            "highlight_joints": [
+              "hip",
+              "lower_back"
+            ],
+            "override": {
+              "hip": 150
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "push_03_knee_pushup",
+      "name": "Kneeling Push-ups",
+      "movement_pattern": "push",
+      "level": 3,
+      "difficulty_tier": "medium",
+      "base_xp": 30,
+      "primary_muscles": [
+        "pectoralis_major",
+        "triceps_brachii"
+      ],
+      "secondary_muscles": [
+        "anterior_deltoid",
+        "rectus_abdominis",
+        "serratus_anterior"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "push_02_incline_pushup",
+        "wrist_02_quadruped_rocks"
+      ],
+      "joint_friendly_alt_ids": [
+        "push_02_incline_pushup"
+      ],
+      "contraindication_tags": [
+        "wrist_pain",
+        "knee_pain",
+        "shoulder_impingement"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 12,
+        "hold_seconds": null,
+        "rest_seconds": 75,
+        "tempo": "2-1-1-0"
+      },
+      "skip_test_description": "Perform 3 sets of 12 kneeling push-ups with thighs and torso moving together in one straight line.",
+      "form_guide": {
+        "breathing": "Inhale on the way down, exhale pushing back up.",
+        "setup_steps": [
+          "Kneel on a mat or folded towel with hands just wider than shoulder-width.",
+          "Walk knees back so there is a straight line from knees through hips to shoulders."
+        ],
+        "execution_cues": [
+          "Keep elbows tucked at about 45 degrees from your torso.",
+          "Lower your chest smoothly near the floor, then push all the way up."
+        ],
+        "muscles_to_feel": "Chest, triceps, shoulders, and abs.",
+        "avoid_feeling": "Kneecap bruising (use padding) or lower back arching."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "hips_bent",
+          "title": "Leaving hips bent back over the knees",
+          "why_it_matters": "Reduces pressing load and shifts weight backward like a stretch.",
+          "fix": "Shift your shoulders directly over your wrists with straight hips.",
+          "broken_joints": [
+            "hip"
+          ]
+        },
+        {
+          "mistake_id": "sagging_hips",
+          "title": "Letting lower back arch at the bottom",
+          "why_it_matters": "Compresses the lumbar spine.",
+          "fix": "Keep glutes squeezed and ribs tucked down.",
+          "broken_joints": [
+            "lower_back",
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2600,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 90
+          },
+          {
+            "t": 0.45,
+            "shoulder": -35,
+            "elbow": 90,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 90
+          },
+          {
+            "t": 0.65,
+            "shoulder": -35,
+            "elbow": 90,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 90
+          },
+          {
+            "t": 1.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 90
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "hips_bent",
+            "highlight_joints": [
+              "hip"
+            ],
+            "override": {
+              "hip": 120
+            }
+          },
+          {
+            "mistake_id": "sagging_hips",
+            "highlight_joints": [
+              "lower_back",
+              "hip"
+            ],
+            "override": {
+              "hip": 152
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "push_04_half_pushup",
+      "name": "Half Push-ups (Controlled Top Range)",
+      "movement_pattern": "push",
+      "level": 4,
+      "difficulty_tier": "medium",
+      "base_xp": 30,
+      "primary_muscles": [
+        "pectoralis_major",
+        "triceps_brachii"
+      ],
+      "secondary_muscles": [
+        "anterior_deltoid",
+        "rectus_abdominis",
+        "quadriceps"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "push_03_knee_pushup",
+        "core_02_forearm_plank"
+      ],
+      "joint_friendly_alt_ids": [
+        "push_02_incline_pushup"
+      ],
+      "contraindication_tags": [
+        "wrist_pain",
+        "shoulder_impingement",
+        "elbow_tendonitis"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 2,
+        "reps": 15,
+        "hold_seconds": null,
+        "rest_seconds": 75,
+        "tempo": "2-1-1-0"
+      },
+      "skip_test_description": "Perform 2 sets of 15 half-depth push-ups on toes with a rigid plank line and elbows at 90 degrees.",
+      "form_guide": {
+        "breathing": "Inhale descending to halfway, exhale driving back up.",
+        "setup_steps": [
+          "Set up in a straight-arm plank with hands slightly wider than shoulders.",
+          "Brace core, squeeze glutes, and keep heels pushing back."
+        ],
+        "execution_cues": [
+          "Lower until elbows bend to roughly 90 degrees.",
+          "Press smoothly back to full arm extension and protract lightly at the top."
+        ],
+        "muscles_to_feel": "Chest, triceps, shoulders, and full-body core tension.",
+        "avoid_feeling": "Lower back dipping or shoulder pinching."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "sagging_hips",
+          "title": "Hips sagging toward the floor",
+          "why_it_matters": "Shifts stress to the lower back instead of building full-body strength.",
+          "fix": "Squeeze glutes and quads as if holding a strong plank.",
+          "broken_joints": [
+            "hip",
+            "lower_back"
+          ]
+        },
+        {
+          "mistake_id": "piking_hips",
+          "title": "Raising hips into a tent shape",
+          "why_it_matters": "Avoids horizontal pressing load and turns reps into a partial pike.",
+          "fix": "Keep shoulders, hips, and ankles aligned.",
+          "broken_joints": [
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2600,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": -50,
+            "elbow": 115,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.65,
+            "shoulder": -50,
+            "elbow": 115,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "sagging_hips",
+            "highlight_joints": [
+              "hip",
+              "lower_back"
+            ],
+            "override": {
+              "hip": 152
+            }
+          },
+          {
+            "mistake_id": "piking_hips",
+            "highlight_joints": [
+              "hip"
+            ],
+            "override": {
+              "hip": 140
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "push_05_full_pushup",
+      "name": "Full Push-ups",
+      "movement_pattern": "push",
+      "level": 5,
+      "difficulty_tier": "medium",
+      "base_xp": 30,
+      "primary_muscles": [
+        "pectoralis_major",
+        "triceps_brachii",
+        "anterior_deltoid"
+      ],
+      "secondary_muscles": [
+        "serratus_anterior",
+        "rectus_abdominis",
+        "gluteus_maximus"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "push_04_half_pushup",
+        "wrist_03_scapular_pushup"
+      ],
+      "joint_friendly_alt_ids": [
+        "push_02_incline_pushup"
+      ],
+      "contraindication_tags": [
+        "wrist_pain",
+        "shoulder_impingement",
+        "elbow_tendonitis"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 12,
+        "hold_seconds": null,
+        "rest_seconds": 90,
+        "tempo": "2-1-1-0"
+      },
+      "skip_test_description": "Complete 3 strict sets of 12 full chest-to-floor push-ups with elbows tracking at 45 degrees and zero hip sag.",
+      "form_guide": {
+        "breathing": "Inhale on the way down, exhale forcefully as you press up.",
+        "setup_steps": [
+          "Place hands slightly wider than shoulder-width, fingers spread and gripping the floor.",
+          "Squeeze glutes and brace abs into a straight line from heels to head."
+        ],
+        "execution_cues": [
+          "Keep elbows tracking back at roughly 45 degrees from your ribs.",
+          "Lower chest until it nearly touches the floor, then push all the way up."
+        ],
+        "muscles_to_feel": "Chest, front shoulders, triceps, and braced abs.",
+        "avoid_feeling": "Lower back strain or neck bobbing."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "sagging_hips",
+          "title": "Sagging hips (lower back arch)",
+          "why_it_matters": "Shifts load off the core and compresses the lumbar spine.",
+          "fix": "Tuck your tailbone slightly and squeeze glutes firmly before descending.",
+          "broken_joints": [
+            "hip",
+            "lower_back"
+          ]
+        },
+        {
+          "mistake_id": "flaring_elbows",
+          "title": "Flaring elbows out to 90 degrees",
+          "why_it_matters": "Increases shoulder impingement risk under volume.",
+          "fix": "Keep elbows angled ~45 degrees and forearms vertical.",
+          "broken_joints": [
+            "shoulder",
+            "elbow"
+          ]
+        },
+        {
+          "mistake_id": "head_bobbing",
+          "title": "Reaching down with your nose instead of chest",
+          "why_it_matters": "Trims range of motion and strains the neck.",
+          "fix": "Keep chin gently tucked and touch chest toward the floor.",
+          "broken_joints": [
+            "neck"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2600,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": -35,
+            "elbow": 88,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.65,
+            "shoulder": -35,
+            "elbow": 88,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 90,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "sagging_hips",
+            "highlight_joints": [
+              "hip",
+              "lower_back"
+            ],
+            "override": {
+              "hip": 152
+            }
+          },
+          {
+            "mistake_id": "head_bobbing",
+            "highlight_joints": [
+              "neck"
+            ],
+            "override": {
+              "shoulder": -45
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "pull_01_band_pull_apart",
+      "name": "Band Pull-aparts",
+      "movement_pattern": "pull",
+      "level": 1,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "posterior_deltoid",
+        "middle_trapezius",
+        "rhomboids"
+      ],
+      "secondary_muscles": [
+        "rotator_cuff"
+      ],
+      "equipment_required": [
+        "resistance_band"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [
+        "pull_02_wall_slide"
+      ],
+      "contraindication_tags": [],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 15,
+        "hold_seconds": null,
+        "rest_seconds": 45,
+        "tempo": "2-1-1-1"
+      },
+      "skip_test_description": "Perform 3 sets of 15 slow band pull-aparts with zero lower-back arching or shoulder shrugging.",
+      "form_guide": {
+        "breathing": "Exhale as you pull the band apart, inhale returning slowly.",
+        "setup_steps": [
+          "Hold a light resistance band straight out at chest height, palms facing down.",
+          "Stand tall with ribs tucked and glutes lightly engaged."
+        ],
+        "execution_cues": [
+          "Pull hands apart smoothly by squeezing your shoulder blades together.",
+          "Control the band back to the front without letting it snap."
+        ],
+        "muscles_to_feel": "Back of the shoulders and upper middle back.",
+        "avoid_feeling": "Upper neck shrugging or lower back arching."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "arching_back",
+          "title": "Arching the lower back to pull farther",
+          "why_it_matters": "Cheats the rear delts and compresses the lumbar spine.",
+          "fix": "Brace your abs and keep your ribcage stacked over your pelvis.",
+          "broken_joints": [
+            "lower_back",
+            "hip"
+          ]
+        },
+        {
+          "mistake_id": "shrugging",
+          "title": "Shrugging shoulders up toward ears",
+          "why_it_matters": "Overworks the upper traps instead of mid traps and rear delts.",
+          "fix": "Think about sliding shoulder blades back and slightly down.",
+          "broken_joints": [
+            "shoulder",
+            "neck"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "front",
+        "prop": "floor",
+        "cycle_ms": 2400,
+        "highlight_joints": [
+          "shoulder"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": 85,
+            "elbow": 175,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": 15,
+            "elbow": 175,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.65,
+            "shoulder": 15,
+            "elbow": 175,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": 85,
+            "elbow": 175,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "arching_back",
+            "highlight_joints": [
+              "lower_back"
+            ],
+            "override": {
+              "hip": 162
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "pull_02_wall_slide",
+      "name": "Wall Slides",
+      "movement_pattern": "pull",
+      "level": 1,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "lower_trapezius",
+        "serratus_anterior"
+      ],
+      "secondary_muscles": [
+        "rotator_cuff",
+        "middle_trapezius"
+      ],
+      "equipment_required": [
+        "wall"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [
+        "pull_01_band_pull_apart"
+      ],
+      "contraindication_tags": [
+        "shoulder_impingement"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 2,
+        "reps": 10,
+        "hold_seconds": null,
+        "rest_seconds": 45,
+        "tempo": "3-1-2-0"
+      },
+      "skip_test_description": "Perform 2 sets of 10 slow wall slides keeping lower back flat against the wall.",
+      "form_guide": {
+        "breathing": "Exhale slowly sliding arms overhead, inhale lowering back down.",
+        "setup_steps": [
+          "Stand with upper back and head against a wall, feet slightly forward.",
+          "Bend knees gently so your lower back rests comfortably near the wall."
+        ],
+        "execution_cues": [
+          "Place elbows and backs of hands as close to the wall as comfortable.",
+          "Slide arms upward smoothly without flaring your ribs."
+        ],
+        "muscles_to_feel": "Lower shoulder-blade area and light shoulder stretch.",
+        "avoid_feeling": "Pinching at the top of the shoulder."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "rib_flare",
+          "title": "Flaring ribs and arching off the wall",
+          "why_it_matters": "Fakes overhead mobility using the lower back.",
+          "fix": "Stop sliding upward before your ribs lift off the wall.",
+          "broken_joints": [
+            "lower_back"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "front",
+        "prop": "wall",
+        "cycle_ms": 3000,
+        "highlight_joints": [
+          "shoulder"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": 35,
+            "elbow": 90,
+            "wrist": 180,
+            "hip": 170,
+            "knee": 165
+          },
+          {
+            "t": 0.5,
+            "shoulder": 135,
+            "elbow": 150,
+            "wrist": 180,
+            "hip": 170,
+            "knee": 165
+          },
+          {
+            "t": 1.0,
+            "shoulder": 35,
+            "elbow": 90,
+            "wrist": 180,
+            "hip": 170,
+            "knee": 165
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "rib_flare",
+            "highlight_joints": [
+              "lower_back"
+            ],
+            "override": {
+              "hip": 150
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "pull_03_incline_row",
+      "name": "Incline Inverted Rows",
+      "movement_pattern": "pull",
+      "level": 2,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "latissimus_dorsi",
+        "rhomboids",
+        "middle_trapezius"
+      ],
+      "secondary_muscles": [
+        "biceps_brachii",
+        "brachialis",
+        "posterior_deltoid"
+      ],
+      "equipment_required": [
+        "pullup_bar"
+      ],
+      "prerequisite_ids": [
+        "pull_02_wall_slide"
+      ],
+      "joint_friendly_alt_ids": [
+        "pull_01_band_pull_apart"
+      ],
+      "contraindication_tags": [
+        "elbow_tendonitis",
+        "shoulder_impingement"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 12,
+        "hold_seconds": null,
+        "rest_seconds": 75,
+        "tempo": "2-1-1-1"
+      },
+      "skip_test_description": "Perform 3 sets of 12 full chest-to-bar incline rows with a rigid body line and brief pause at the top.",
+      "form_guide": {
+        "breathing": "Exhale pulling chest to the bar, inhale lowering under control.",
+        "setup_steps": [
+          "Use a chest-high bar or low rings; grip shoulder-width apart.",
+          "Walk feet slightly forward so your body stays straight at an incline."
+        ],
+        "execution_cues": [
+          "Initiate the pull by squeezing shoulder blades back and down.",
+          "Pull elbows back past your torso until your chest approaches the bar."
+        ],
+        "muscles_to_feel": "Upper back, lats, and biceps.",
+        "avoid_feeling": "Lower back sagging or wrists bending awkwardly."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "hips_sagging",
+          "title": "Hips dropping down during the pull",
+          "why_it_matters": "Shortens range of motion and loses full-body tension.",
+          "fix": "Squeeze glutes and keep a straight line from heels to shoulders.",
+          "broken_joints": [
+            "hip",
+            "lower_back"
+          ]
+        },
+        {
+          "mistake_id": "neck_craned",
+          "title": "Jutting the chin up to reach the bar",
+          "why_it_matters": "Creates fake range of motion and strains the neck.",
+          "fix": "Keep head neutral and bring your chest toward the bar.",
+          "broken_joints": [
+            "neck"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "bar",
+        "cycle_ms": 2600,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": -25,
+            "elbow": 85,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.65,
+            "shoulder": -25,
+            "elbow": 85,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": -75,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "hips_sagging",
+            "highlight_joints": [
+              "hip",
+              "lower_back"
+            ],
+            "override": {
+              "hip": 150
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "pull_04_dead_hang",
+      "name": "Active/Passive Bar Dead Hang",
+      "movement_pattern": "pull",
+      "level": 2,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "forearms",
+        "grip"
+      ],
+      "secondary_muscles": [
+        "latissimus_dorsi",
+        "shoulder_stabilizers"
+      ],
+      "equipment_required": [
+        "pullup_bar"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [
+        "pull_01_band_pull_apart"
+      ],
+      "contraindication_tags": [
+        "shoulder_impingement",
+        "elbow_tendonitis"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": null,
+        "hold_seconds": 30,
+        "rest_seconds": 60,
+        "tempo": "isometric"
+      },
+      "skip_test_description": "Hold a calm, pain-free bar hang for 3 sets of 30 seconds with a full thumb-wrapped grip.",
+      "form_guide": {
+        "breathing": "Take slow, deep belly breaths while hanging.",
+        "setup_steps": [
+          "Grip the bar shoulder-width apart with thumbs wrapped around.",
+          "Step off gently into a hang\u2014keep toes on a box if shoulders feel tight."
+        ],
+        "execution_cues": [
+          "Avoid swinging by keeping core lightly braced.",
+          "Step down softly when time ends rather than dropping suddenly."
+        ],
+        "muscles_to_feel": "Grip/forearms and a gentle lengthening through the sides.",
+        "avoid_feeling": "Pinching inside the shoulder or sharp elbow pain."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "swinging_body",
+          "title": "Swinging or flailing feet",
+          "why_it_matters": "Adds jerky torque to shoulders and grip.",
+          "fix": "Settle into a still hang before starting your timer.",
+          "broken_joints": [
+            "hip",
+            "shoulder"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "bar",
+        "cycle_ms": 2000,
+        "highlight_joints": [
+          "wrist",
+          "shoulder"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -175,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.5,
+            "shoulder": -175,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 176,
+            "knee": 175
+          },
+          {
+            "t": 1.0,
+            "shoulder": -175,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "swinging_body",
+            "highlight_joints": [
+              "hip"
+            ],
+            "override": {
+              "hip": 148
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "pull_05_scapular_pull",
+      "name": "Scapular Pull-ups",
+      "movement_pattern": "pull",
+      "level": 3,
+      "difficulty_tier": "medium",
+      "base_xp": 30,
+      "primary_muscles": [
+        "lower_trapezius",
+        "latissimus_dorsi"
+      ],
+      "secondary_muscles": [
+        "forearms",
+        "grip",
+        "rhomboids"
+      ],
+      "equipment_required": [
+        "pullup_bar"
+      ],
+      "prerequisite_ids": [
+        "pull_04_dead_hang",
+        "pull_02_wall_slide"
+      ],
+      "joint_friendly_alt_ids": [
+        "pull_03_incline_row"
+      ],
+      "contraindication_tags": [
+        "shoulder_impingement",
+        "elbow_tendonitis"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 10,
+        "hold_seconds": null,
+        "rest_seconds": 75,
+        "tempo": "2-1-2-1"
+      },
+      "skip_test_description": "Perform 3 sets of 10 smooth scapular pulls with straight elbows and a 1-second pause at the top.",
+      "form_guide": {
+        "breathing": "Exhale drawing shoulders down, inhale returning smoothly to a hang.",
+        "setup_steps": [
+          "Hang from a pull-up bar with straight arms and thumbs wrapped.",
+          "Brace your abs lightly so legs stay calm."
+        ],
+        "execution_cues": [
+          "Pull shoulder blades down away from your ears so your chest rises slightly.",
+          "Hold 1 second with straight elbows, then lower under control."
+        ],
+        "muscles_to_feel": "Lats under the armpits and lower shoulder blades.",
+        "avoid_feeling": "Bending the elbows to cheat the lift."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "bending_elbows",
+          "title": "Bending elbows instead of moving shoulder blades",
+          "why_it_matters": "Turns a scapular drill into a mini bicep pull.",
+          "fix": "Keep arms straight and move only through the shoulders.",
+          "broken_joints": [
+            "elbow"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "bar",
+        "cycle_ms": 2400,
+        "highlight_joints": [
+          "shoulder"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -178,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": -162,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.65,
+            "shoulder": -162,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": -178,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "bending_elbows",
+            "highlight_joints": [
+              "elbow"
+            ],
+            "override": {
+              "elbow": 145
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "core_01_dead_bug",
+      "name": "Dead Bug",
+      "movement_pattern": "core",
+      "level": 1,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "transverse_abdominis",
+        "rectus_abdominis"
+      ],
+      "secondary_muscles": [
+        "iliopsoas",
+        "internal_obliques"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [],
+      "contraindication_tags": [],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 8,
+        "hold_seconds": null,
+        "rest_seconds": 45,
+        "tempo": "2-1-2-0"
+      },
+      "skip_test_description": "Perform 3 sets of 8 slow alternating reps per side with your lower back staying flat against the floor.",
+      "form_guide": {
+        "breathing": "Exhale slowly as arm and leg extend away; inhale returning to center.",
+        "setup_steps": [
+          "Lie on your back with arms straight up toward the ceiling and knees bent at 90 degrees over hips.",
+          "Gently press your lower back flat against the floor."
+        ],
+        "execution_cues": [
+          "Slowly extend one leg and the opposite arm toward the floor.",
+          "Stop before your lower back lifts off the mat, then return smoothly."
+        ],
+        "muscles_to_feel": "Deep front core working to keep your back flat.",
+        "avoid_feeling": "Lower back arching or neck straining."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "lower_back_arch",
+          "title": "Lower back popping up off the floor",
+          "why_it_matters": "Means the hip flexors took over from deep core control.",
+          "fix": "Only extend the leg halfway until you can keep your back flat.",
+          "broken_joints": [
+            "lower_back",
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2800,
+        "highlight_joints": [
+          "lower_back"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -90,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 90,
+            "knee": 90
+          },
+          {
+            "t": 0.5,
+            "shoulder": -160,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 165,
+            "knee": 170
+          },
+          {
+            "t": 1.0,
+            "shoulder": -90,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 90,
+            "knee": 90
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "lower_back_arch",
+            "highlight_joints": [
+              "lower_back"
+            ],
+            "override": {
+              "hip": 185
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "core_02_forearm_plank",
+      "name": "Forearm Plank",
+      "movement_pattern": "core",
+      "level": 2,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "rectus_abdominis",
+        "transverse_abdominis"
+      ],
+      "secondary_muscles": [
+        "gluteus_maximus",
+        "anterior_deltoid",
+        "quadriceps"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "core_01_dead_bug"
+      ],
+      "joint_friendly_alt_ids": [
+        "core_01_dead_bug"
+      ],
+      "contraindication_tags": [
+        "shoulder_impingement",
+        "lower_back_pain"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": null,
+        "hold_seconds": 45,
+        "rest_seconds": 60,
+        "tempo": "isometric"
+      },
+      "skip_test_description": "Hold a rigid forearm plank for 3 sets of 45 seconds with flat hips and steady breathing.",
+      "form_guide": {
+        "breathing": "Keep breathing steadily\u2014never hold your breath.",
+        "setup_steps": [
+          "Rest on your forearms with elbows directly under your shoulders.",
+          "Step feet back and tuck your tailbone lightly."
+        ],
+        "execution_cues": [
+          "Push the floor away gently through your forearms.",
+          "Squeeze abs, glutes, and quads to maintain one straight line."
+        ],
+        "muscles_to_feel": "Front abs, glutes, and steady shoulder support.",
+        "avoid_feeling": "Lower back pinching or hips drooping."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "hips_sagging",
+          "title": "Hips dipping toward the floor",
+          "why_it_matters": "Overloads the lower back once abs fatigue.",
+          "fix": "End the set as soon as you cannot keep your tailbone tucked.",
+          "broken_joints": [
+            "hip",
+            "lower_back"
+          ]
+        },
+        {
+          "mistake_id": "hips_too_high",
+          "title": "Piking hips high in the air",
+          "why_it_matters": "Takes tension off the abs.",
+          "fix": "Lower hips in line with shoulders and ankles.",
+          "broken_joints": [
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2000,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -90,
+            "elbow": 90,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.5,
+            "shoulder": -90,
+            "elbow": 90,
+            "wrist": 180,
+            "hip": 179,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": -90,
+            "elbow": 90,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "hips_sagging",
+            "highlight_joints": [
+              "hip",
+              "lower_back"
+            ],
+            "override": {
+              "hip": 150
+            }
+          },
+          {
+            "mistake_id": "hips_too_high",
+            "highlight_joints": [
+              "hip"
+            ],
+            "override": {
+              "hip": 140
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "core_03_side_plank",
+      "name": "Side Plank (Knees or Feet)",
+      "movement_pattern": "core",
+      "level": 3,
+      "difficulty_tier": "medium",
+      "base_xp": 30,
+      "primary_muscles": [
+        "internal_obliques",
+        "external_obliques",
+        "quadratus_lumborum"
+      ],
+      "secondary_muscles": [
+        "gluteus_medius",
+        "anterior_deltoid"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "core_02_forearm_plank"
+      ],
+      "joint_friendly_alt_ids": [
+        "core_01_dead_bug"
+      ],
+      "contraindication_tags": [
+        "shoulder_impingement"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 2,
+        "reps": null,
+        "hold_seconds": 30,
+        "rest_seconds": 60,
+        "tempo": "isometric"
+      },
+      "skip_test_description": "Hold a straight side plank for 30 seconds per side with hips lifted and torso square.",
+      "form_guide": {
+        "breathing": "Steady, controlled breaths throughout the hold.",
+        "setup_steps": [
+          "Lie on your side with elbow directly beneath your shoulder.",
+          "Stack feet (easier: bend knees to start from a short lever)."
+        ],
+        "execution_cues": [
+          "Lift hips until your body forms a straight diagonal line.",
+          "Keep shoulders stacked and don't let the top hip roll forward."
+        ],
+        "muscles_to_feel": "Lower side waist (obliques) and side hip.",
+        "avoid_feeling": "Top shoulder collapsing toward your ear."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "hip_drop",
+          "title": "Bottom hip sagging toward the mat",
+          "why_it_matters": "Reduces oblique work and loads the shoulder passively.",
+          "fix": "Push the floor away with the forearm and lift your waist higher.",
+          "broken_joints": [
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "front",
+        "prop": "floor",
+        "cycle_ms": 2000,
+        "highlight_joints": [
+          "hip"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -90,
+            "elbow": 90,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.5,
+            "shoulder": -90,
+            "elbow": 90,
+            "wrist": 180,
+            "hip": 179,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": -90,
+            "elbow": 90,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "hip_drop",
+            "highlight_joints": [
+              "hip"
+            ],
+            "override": {
+              "hip": 148
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "core_04_hollow_body_tuck",
+      "name": "Hollow Body Tuck Hold",
+      "movement_pattern": "core",
+      "level": 4,
+      "difficulty_tier": "medium",
+      "base_xp": 30,
+      "primary_muscles": [
+        "rectus_abdominis",
+        "transverse_abdominis"
+      ],
+      "secondary_muscles": [
+        "iliopsoas",
+        "quadriceps"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "core_02_forearm_plank"
+      ],
+      "joint_friendly_alt_ids": [
+        "core_01_dead_bug"
+      ],
+      "contraindication_tags": [
+        "lower_back_pain"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": null,
+        "hold_seconds": 30,
+        "rest_seconds": 60,
+        "tempo": "isometric"
+      },
+      "skip_test_description": "Hold a smooth hollow tuck for 3 sets of 30 seconds with zero gap under your lower back.",
+      "form_guide": {
+        "breathing": "Take shallow, steady breaths while keeping abs braced.",
+        "setup_steps": [
+          "Lie on your back, tuck knees in above your hips, and press lower back firmly into the floor.",
+          "Reach arms forward alongside your thighs."
+        ],
+        "execution_cues": [
+          "Curl your shoulder blades slightly off the floor.",
+          "Keep your tailbone slightly tucked so lower back stays glued to the mat."
+        ],
+        "muscles_to_feel": "Deep front abs creating a gentle curved banana shape.",
+        "avoid_feeling": "Lower back lifting off the floor or neck cramping."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "back_arch",
+          "title": "Lower back lifting off the mat",
+          "why_it_matters": "Loses the entire purpose of hollow-body tension.",
+          "fix": "Tuck knees closer to your chest until your lower back presses flat again.",
+          "broken_joints": [
+            "lower_back"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2000,
+        "highlight_joints": [
+          "lower_back"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -45,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 80,
+            "knee": 90
+          },
+          {
+            "t": 0.5,
+            "shoulder": -45,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 78,
+            "knee": 90
+          },
+          {
+            "t": 1.0,
+            "shoulder": -45,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 80,
+            "knee": 90
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "back_arch",
+            "highlight_joints": [
+              "lower_back"
+            ],
+            "override": {
+              "hip": 115
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "legs_01_glute_bridge",
+      "name": "Glute Bridge",
+      "movement_pattern": "legs",
+      "level": 1,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "gluteus_maximus",
+        "hamstrings"
+      ],
+      "secondary_muscles": [
+        "spinal_erectors",
+        "rectus_abdominis"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [],
+      "contraindication_tags": [],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 15,
+        "hold_seconds": null,
+        "rest_seconds": 60,
+        "tempo": "2-1-1-1"
+      },
+      "skip_test_description": "Perform 3 sets of 15 controlled glute bridges pausing 1 second at the top without arching the lower back.",
+      "form_guide": {
+        "breathing": "Exhale squeezing hips up, inhale lowering gently.",
+        "setup_steps": [
+          "Lie on your back with knees bent and feet flat, hip-width apart.",
+          "Arms rest comfortably beside your hips."
+        ],
+        "execution_cues": [
+          "Drive through your heels to lift hips until knees, hips, and shoulders form a straight line.",
+          "Squeeze glutes at the top for 1 second before lowering."
+        ],
+        "muscles_to_feel": "Glutes and back of thighs.",
+        "avoid_feeling": "Pinching in the lower back."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "hyperextending_back",
+          "title": "Over-arching the lower back at the top",
+          "why_it_matters": "Trades glute activation for lumbar compression.",
+          "fix": "Stop once hips align with knees and shoulders; tuck tailbone slightly.",
+          "broken_joints": [
+            "lower_back",
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2600,
+        "highlight_joints": [
+          "hip"
+        ],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": 0,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 115,
+            "knee": 75
+          },
+          {
+            "t": 0.45,
+            "shoulder": 0,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 90
+          },
+          {
+            "t": 0.65,
+            "shoulder": 0,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 90
+          },
+          {
+            "t": 1.0,
+            "shoulder": 0,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 115,
+            "knee": 75
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "hyperextending_back",
+            "highlight_joints": [
+              "lower_back"
+            ],
+            "override": {
+              "hip": 200
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "legs_02_assisted_squat",
+      "name": "Box / Assisted Sit-to-Stand Squat",
+      "movement_pattern": "legs",
+      "level": 1,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "quadriceps",
+        "gluteus_maximus"
+      ],
+      "secondary_muscles": [
+        "adductors",
+        "hamstrings"
+      ],
+      "equipment_required": [
+        "elevated_surface"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [
+        "legs_01_glute_bridge"
+      ],
+      "contraindication_tags": [
+        "knee_pain"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 12,
+        "hold_seconds": null,
+        "rest_seconds": 60,
+        "tempo": "2-1-1-0"
+      },
+      "skip_test_description": "Perform 3 sets of 12 smooth sit-to-stand reps touching a chair lightly without collapsing backward.",
+      "form_guide": {
+        "breathing": "Inhale sitting back toward the chair, exhale standing tall.",
+        "setup_steps": [
+          "Stand just in front of a sturdy chair with feet slightly wider than hip-width.",
+          "Toes point out slightly for comfortable hip depth."
+        ],
+        "execution_cues": [
+          "Push hips back and bend knees so knees track in line with your toes.",
+          "Tap the surface lightly and stand smoothly back up."
+        ],
+        "muscles_to_feel": "Front thighs (quads) and glutes.",
+        "avoid_feeling": "Sharp pain inside the knee or heels lifting off the floor."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "collapsing_down",
+          "title": "Plopping down hard onto the chair",
+          "why_it_matters": "Skips the eccentric strengthening phase.",
+          "fix": "Control the last few inches like you're hovering over a glass seat.",
+          "broken_joints": [
+            "knee",
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "box",
+        "cycle_ms": 2600,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -10,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": -70,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 95,
+            "knee": 95
+          },
+          {
+            "t": 0.65,
+            "shoulder": -70,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 95,
+            "knee": 95
+          },
+          {
+            "t": 1.0,
+            "shoulder": -10,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "collapsing_down",
+            "highlight_joints": [
+              "knee"
+            ],
+            "override": {
+              "hip": 75,
+              "knee": 75
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "legs_03_bodyweight_squat",
+      "name": "Bodyweight Squat",
+      "movement_pattern": "legs",
+      "level": 2,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "quadriceps",
+        "gluteus_maximus"
+      ],
+      "secondary_muscles": [
+        "adductors",
+        "hamstrings",
+        "spinal_erectors"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "legs_02_assisted_squat"
+      ],
+      "joint_friendly_alt_ids": [
+        "legs_01_glute_bridge"
+      ],
+      "contraindication_tags": [
+        "knee_pain"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 15,
+        "hold_seconds": null,
+        "rest_seconds": 75,
+        "tempo": "2-1-1-0"
+      },
+      "skip_test_description": "Perform 3 sets of 15 controlled full-foot bodyweight squats with knees tracking over toes and chest proud.",
+      "form_guide": {
+        "breathing": "Inhale on the way down, exhale standing back up.",
+        "setup_steps": [
+          "Stand shoulder-width apart with toes turned out 10\u201325 degrees.",
+          "Keep weight spread evenly across heel, big toe, and pinky toe."
+        ],
+        "execution_cues": [
+          "Sit back and down between your hips while keeping your chest lifted.",
+          "Drive evenly through both feet to stand fully tall."
+        ],
+        "muscles_to_feel": "Quads, glutes, and inner thighs.",
+        "avoid_feeling": "Knees caving inward or heels rising."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "heels_lifting",
+          "title": "Weight shifting onto toes with heels lifting",
+          "why_it_matters": "Overloads the knees and reduces stability.",
+          "fix": "Slow down, limit depth to where heels stay flat, and work ankle mobility.",
+          "broken_joints": [
+            "knee"
+          ]
+        },
+        {
+          "mistake_id": "rounding_back",
+          "title": "Folding torso steeply forward",
+          "why_it_matters": "Reduces leg drive and stresses the lower back.",
+          "fix": "Reach arms forward for counterbalance and keep chest upright.",
+          "broken_joints": [
+            "lower_back",
+            "hip"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2600,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -10,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          },
+          {
+            "t": 0.45,
+            "shoulder": -80,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 75,
+            "knee": 80
+          },
+          {
+            "t": 0.65,
+            "shoulder": -80,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 75,
+            "knee": 80
+          },
+          {
+            "t": 1.0,
+            "shoulder": -10,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 180,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "rounding_back",
+            "highlight_joints": [
+              "lower_back"
+            ],
+            "override": {
+              "hip": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "legs_04_tibialis_raise",
+      "name": "Wall Tibialis Raise",
+      "movement_pattern": "legs",
+      "level": 2,
+      "difficulty_tier": "easy",
+      "base_xp": 15,
+      "primary_muscles": [
+        "tibialis_anterior"
+      ],
+      "secondary_muscles": [
+        "ankle_stabilizers"
+      ],
+      "equipment_required": [
+        "wall"
+      ],
+      "prerequisite_ids": [],
+      "joint_friendly_alt_ids": [],
+      "contraindication_tags": [],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 2,
+        "reps": 15,
+        "hold_seconds": null,
+        "rest_seconds": 45,
+        "tempo": "2-1-2-0"
+      },
+      "skip_test_description": "Perform 2 sets of 15 controlled shin raises with back resting flat against the wall.",
+      "form_guide": {
+        "breathing": "Steady breathing throughout.",
+        "setup_steps": [
+          "Lean your upper back and glutes against a wall with heels 1\u20132 feet forward.",
+          "Keep legs straight without locking knees hard."
+        ],
+        "execution_cues": [
+          "Pull your toes smoothly upward toward your shins.",
+          "Pause 1 second at the top, then lower toes with control."
+        ],
+        "muscles_to_feel": "Front of the shins.",
+        "avoid_feeling": "Lower back strain or jerky ankle drops."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "bending_knees",
+          "title": "Bending knees to lift toes",
+          "why_it_matters": "Takes work away from the tibialis anterior.",
+          "fix": "Keep legs straight and step feet slightly closer to the wall if too hard.",
+          "broken_joints": [
+            "knee"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "wall",
+        "cycle_ms": 2400,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": 0,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 175,
+            "knee": 180
+          },
+          {
+            "t": 0.5,
+            "shoulder": 0,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 175,
+            "knee": 180
+          },
+          {
+            "t": 1.0,
+            "shoulder": 0,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 175,
+            "knee": 180
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "bending_knees",
+            "highlight_joints": [
+              "knee"
+            ],
+            "override": {
+              "knee": 150
+            }
+          }
+        ]
+      }
+    },
+    {
+      "exercise_id": "legs_05_split_squat",
+      "name": "Split Squat",
+      "movement_pattern": "legs",
+      "level": 3,
+      "difficulty_tier": "medium",
+      "base_xp": 30,
+      "primary_muscles": [
+        "quadriceps",
+        "gluteus_maximus",
+        "gluteus_medius"
+      ],
+      "secondary_muscles": [
+        "hamstrings",
+        "adductors"
+      ],
+      "equipment_required": [
+        "none"
+      ],
+      "prerequisite_ids": [
+        "legs_03_bodyweight_squat"
+      ],
+      "joint_friendly_alt_ids": [
+        "legs_01_glute_bridge"
+      ],
+      "contraindication_tags": [
+        "knee_pain"
+      ],
+      "is_straight_arm_tendon_intensive": false,
+      "age_safe_under_18": true,
+      "mastery_criteria": {
+        "sets": 3,
+        "reps": 10,
+        "hold_seconds": null,
+        "rest_seconds": 75,
+        "tempo": "2-1-1-0"
+      },
+      "skip_test_description": "Perform 3 sets of 10 balanced split squats per leg with the front knee tracking over toes and upright torso.",
+      "form_guide": {
+        "breathing": "Inhale lowering vertically, exhale pushing up through the front foot.",
+        "setup_steps": [
+          "Take a comfortable staggered stance (back heel lifted, feet hip-width side-to-side).",
+          "Hold a wall lightly if needed for balance."
+        ],
+        "execution_cues": [
+          "Lower your back knee straight down toward the floor with control.",
+          "Drive upward through the whole front foot."
+        ],
+        "muscles_to_feel": "Front thigh, glute, and outer hip stabilizers.",
+        "avoid_feeling": "Front knee collapsing inward or bouncing the back knee off the floor."
+      },
+      "common_mistakes": [
+        {
+          "mistake_id": "leaning_too_far",
+          "title": "Tipping forward over the front knee",
+          "why_it_matters": "Reduces balance and shifts load unevenly.",
+          "fix": "Keep your torso tall and move straight up and down like an elevator.",
+          "broken_joints": [
+            "lower_back",
+            "knee"
+          ]
+        }
+      ],
+      "animation": {
+        "view": "side",
+        "prop": "floor",
+        "cycle_ms": 2600,
+        "highlight_joints": [],
+        "keyframes": [
+          {
+            "t": 0.0,
+            "shoulder": -5,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 175,
+            "knee": 175
+          },
+          {
+            "t": 0.45,
+            "shoulder": -10,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 95,
+            "knee": 90
+          },
+          {
+            "t": 0.65,
+            "shoulder": -10,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 95,
+            "knee": 90
+          },
+          {
+            "t": 1.0,
+            "shoulder": -5,
+            "elbow": 180,
+            "wrist": 180,
+            "hip": 175,
+            "knee": 175
+          }
+        ],
+        "mistake_animations": [
+          {
+            "mistake_id": "leaning_too_far",
+            "highlight_joints": [
+              "lower_back",
+              "knee"
+            ],
+            "override": {
+              "hip": 60
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
