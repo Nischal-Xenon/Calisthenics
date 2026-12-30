@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Check,
+  CloudOff,
   Flame,
   Snowflake,
   Play,
@@ -25,6 +26,7 @@ import {
   SectionTitle,
 } from '../../src/components/ui';
 import { TRACK_LABELS } from '../../src/data/exercises';
+import { checkServerAccess } from '../../src/data/exerciseStore';
 import {
   AssignedExercise,
   DailyQuest,
@@ -54,10 +56,19 @@ export default function TodayScreen() {
     swapExercise,
     activeSession,
     todayKey,
+    offlinePreview,
   } = useAppState();
 
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
   const [swapped, setSwapped] = useState<Record<string, string>>({});
+  /** The aim the athlete picked but that could not be applied (offline). */
+  const [pendingGoal, setPendingGoal] = useState<GoalId | null>(null);
+  const [goalNoticeOpen, setGoalNoticeOpen] = useState(false);
+  const [goalNotice, setGoalNotice] = useState<{
+    message: string;
+    detail?: string;
+  }>({ message: '' });
+  const [goalPending, setGoalPending] = useState(false);
 
   const level = useMemo(() => levelFromXp(progress.totalXp), [progress.totalXp]);
   const playerRank = useMemo(() => xpLevelToUserRank(level.level), [level.level]);
@@ -98,6 +109,39 @@ export default function TodayScreen() {
   const handleStart = useCallback(() => {
     router.push('/session');
   }, [router]);
+
+  /**
+   * Changing the aim re-assigns today's workout, which needs the server to
+   * hand out the new nodes. When the server is unreachable the aim is *not*
+   * changed — the athlete gets the offline notice with a Retry instead.
+   */
+  const applyGoal = useCallback(
+    async (goalId: GoalId) => {
+      // Local Preview has no server at all: the aim is a local preference and
+      // the bundled catalog is the only source of truth, so it applies
+      // immediately (the "Offline Preview" badge explains the mode).
+      if (offlinePreview) {
+        setActiveGoal(goalId);
+        setGoalSheetOpen(false);
+        return;
+      }
+
+      setGoalPending(true);
+      const access = await checkServerAccess();
+      setGoalPending(false);
+
+      if (!access.ok) {
+        setPendingGoal(goalId);
+        setGoalNotice({ message: access.message, detail: access.detail });
+        setGoalNoticeOpen(true);
+        return;
+      }
+
+      setActiveGoal(goalId);
+      setGoalSheetOpen(false);
+    },
+    [offlinePreview, setActiveGoal]
+  );
 
   if (!hydrated) {
     return (
@@ -188,6 +232,12 @@ export default function TodayScreen() {
             <Text style={styles.title}>{goal.label}</Text>
           </View>
           <View style={styles.streakRow}>
+            {offlinePreview ? (
+              <View style={styles.offlineBadge}>
+                <CloudOff size={13} color={colors.warn} />
+                <Text style={styles.offlineBadgeText}>Offline Preview</Text>
+              </View>
+            ) : null}
             {progress.freezeTokens > 0 ? (
               <View style={styles.freezeBadge}>
                 <Snowflake size={14} color={colors.info} />
@@ -234,8 +284,9 @@ export default function TodayScreen() {
           </Text>
 
           <PrimaryButton
-            label="Change Aim"
+            label={goalPending ? 'Checking connection…' : 'Change Aim'}
             tone="ghost"
+            disabled={goalPending}
             onPress={() => setGoalSheetOpen(true)}
             icon={<Repeat size={15} color={colors.text} />}
           />
@@ -402,6 +453,46 @@ export default function TodayScreen() {
         </View>
       </ScrollView>
 
+      {/* Offline notice — the new aim could not be assigned by the server */}
+      <Modal
+        visible={goalNoticeOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setGoalNoticeOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setGoalNoticeOpen(false)}>
+          <Pressable style={styles.modalSheet} onPress={() => undefined}>
+            <View style={styles.noticeIconRow}>
+              <CloudOff size={18} color={colors.warn} />
+              <Text style={styles.modalTitle}>Aim not changed</Text>
+            </View>
+            <Text style={styles.modalSubtitle}>{goalNotice.message}</Text>
+            <Text style={styles.noticeDetail}>
+              {goalNotice.detail ??
+                'Your current aim and today\'s session are unchanged.'}
+            </Text>
+            <View style={styles.noticeActions}>
+              <Pressable
+                style={styles.noticeSecondary}
+                onPress={() => setGoalNoticeOpen(false)}
+              >
+                <Text style={styles.noticeCancelText}>Not now</Text>
+              </Pressable>
+              <Pressable
+                style={styles.noticePrimary}
+                onPress={() => {
+                  const goalId = pendingGoal;
+                  setGoalNoticeOpen(false);
+                  if (goalId) void applyGoal(goalId);
+                }}
+              >
+                <Text style={styles.noticePrimaryText}>Retry</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       {/* Change Aim sheet */}
       <Modal
         visible={goalSheetOpen}
@@ -427,8 +518,7 @@ export default function TodayScreen() {
                   key={option.id}
                   style={[styles.goalOption, active && styles.goalOptionActive]}
                   onPress={() => {
-                    setActiveGoal(option.id as GoalId);
-                    setGoalSheetOpen(false);
+                    void applyGoal(option.id as GoalId);
                   }}
                 >
                   <View style={styles.goalOptionText}>
@@ -579,6 +669,22 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: '800',
     marginTop: 2,
+  },
+  offlineBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.warnDim,
+    borderColor: colors.warn,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  offlineBadgeText: {
+    color: colors.warn,
+    fontWeight: '800',
+    fontSize: 12,
   },
   streakRow: {
     flexDirection: 'row',
@@ -952,6 +1058,45 @@ const styles = StyleSheet.create({
   },
   goalOptionLabelActive: {
     color: colors.accent,
+  },
+  noticeIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  noticeDetail: {
+    color: colors.textFaint,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  noticeActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  noticeSecondary: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  noticeCancelText: {
+    color: colors.textMuted,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  noticePrimary: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+  },
+  noticePrimaryText: {
+    color: colors.bg,
+    fontSize: 14,
+    fontWeight: '800',
   },
   goalOptionDescription: {
     color: colors.textFaint,

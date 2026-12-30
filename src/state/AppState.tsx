@@ -11,6 +11,18 @@ import type { Session } from '@supabase/supabase-js';
 
 import { ContraindicationTag, Exercise, getExerciseById } from '../data/exercises';
 import {
+  CatalogSource,
+  NextLevelResult,
+  cacheAssignedExercises,
+  getCatalogAlternatives,
+  getCatalogState,
+  hydrateExerciseStore,
+  isOfflinePreview,
+  loadNextLevel,
+  refreshCatalogFromServer,
+  subscribeToExerciseStore,
+} from '../data/exerciseStore';
+import {
   AdvanceResult,
   AssignedSession,
   CompletionChoice,
@@ -93,6 +105,10 @@ export interface AppStateValue {
   /** True when the athlete chose the local (offline) preview path. */
   localPreview: boolean;
   supabaseAvailable: boolean;
+  /** Where the exercise catalog currently comes from (server/cache/local). */
+  catalogSource: CatalogSource;
+  /** True when the app runs without Supabase credentials. */
+  offlinePreview: boolean;
   /** Enters the app without a Supabase session (local preview mode). */
   startLocalPreview: (displayName?: string) => void;
 
@@ -139,6 +155,12 @@ export interface AppStateValue {
     options?: { skipTest?: boolean; skipTestPassed?: boolean }
   ) => AdvanceResult;
   swapExercise: (exerciseId: string) => Exercise | null;
+  /**
+   * Online-gated "Move to Next Level": loads the next node from Supabase.
+   * When the server cannot be reached nothing is unlocked and the caller
+   * shows the offline notice.
+   */
+  requestNextLevel: (exerciseId: string) => Promise<NextLevelResult>;
   markMastered: (exerciseId: string) => void;
   toggleShowcase: (badgeId: string) => void;
   resetProgress: () => void;
@@ -157,6 +179,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [localPreview, setLocalPreview] = useState(false);
+  const [catalogSource, setCatalogSource] = useState<CatalogSource>(
+    getCatalogState().source
+  );
 
   const [profile, setProfile] = useState<UserProfile>(emptyProfile);
   const [progress, setProgress] = useState<ProgressState>(defaultProgress);
@@ -200,6 +225,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       ]);
 
       const storedSession = await readActiveSession();
+
+      // The exercise store reads the offline caches from disk first, so the
+      // assigned workout is available before any network call happens.
+      await hydrateExerciseStore();
 
       if (cancelled) return;
 
@@ -248,6 +277,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setAuthMode('signed-out');
       }
 
+      // Best-effort catalog refresh — a failure keeps the cached/offline copy.
+      await refreshCatalogFromServer();
+
       setHydrated(true);
     };
 
@@ -256,6 +288,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  /* -------------------------------------------------------------- */
+  /* Exercise store subscription                                      */
+  /* -------------------------------------------------------------- */
+
+  useEffect(() => {
+    const unsubscribe = subscribeToExerciseStore(() => {
+      setCatalogSource(getCatalogState().source);
+    });
+    return unsubscribe;
+  }, []);
+
+  // The catalog is only readable by authenticated users, so it is (re)loaded
+  // whenever a session appears.
+  useEffect(() => {
+    if (!hydrated || authMode !== 'signed-in') return;
+    void refreshCatalogFromServer();
+  }, [hydrated, authMode, userId]);
 
   /* -------------------------------------------------------------- */
   /* Supabase session listener                                       */
@@ -356,7 +406,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const assigned = useMemo(
     () => getAssignedSession(profile, progress, activeDateKey),
-    [profile, progress, activeDateKey]
+    // `catalogSource` is a dependency because the assignment is derived from
+    // the active exercise catalog (server → cache → fallback).
+    [profile, progress, activeDateKey, catalogSource]
   );
 
   const quests = useMemo(
@@ -369,6 +421,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       ),
     [userId, activeDateKey, profile.timezone, progress]
   );
+
+  /* -------------------------------------------------------------- */
+  /* Assigned workout cache (offline)                                 */
+  /* -------------------------------------------------------------- */
+
+  // Today's warm-up + main block (and their joint-friendly alternatives)
+  // are cached so the session always runs offline.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (assigned.all.length === 0) return;
+
+    const exercises = assigned.all.map((item) => item.exercise);
+    const alternatives = exercises.flatMap((exercise) => getCatalogAlternatives(exercise));
+    void cacheAssignedExercises(exercises, alternatives);
+  }, [hydrated, assigned]);
 
   /* -------------------------------------------------------------- */
   /* Actions                                                          */
@@ -472,6 +539,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setProgress(result.progress);
       return result;
     },
+    []
+  );
+
+  const requestNextLevel = useCallback(
+    async (exerciseId: string): Promise<NextLevelResult> => loadNextLevel(exerciseId),
     []
   );
 
@@ -705,6 +777,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       email,
       localPreview,
       supabaseAvailable: isSupabaseConfigured,
+      catalogSource,
+      offlinePreview: isOfflinePreview(),
       startLocalPreview,
       profile,
       progress,
@@ -725,6 +799,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       commitSessionSplit,
       applyCompletionChoice,
       swapExercise,
+      requestNextLevel,
       markMastered,
       toggleShowcase,
       resetProgress,
@@ -753,6 +828,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       commitSessionSplit,
       applyCompletionChoice,
       swapExercise,
+      requestNextLevel,
       markMastered,
       toggleShowcase,
       resetProgress,

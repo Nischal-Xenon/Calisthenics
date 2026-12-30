@@ -1,5 +1,5 @@
 import {
-  ALL_EXERCISES,
+  getActiveExercises,
   DifficultyTier,
   Exercise,
   getExerciseById,
@@ -130,5 +130,5 @@ export function getBadgeById(badgeId: string): BadgeDefinition | undefined {
 
 /** Every badge that exists in the database, in stable exercise order. */
 export function getAllBadgeDefinitions(): BadgeDefinition[] {
-  return ALL_EXERCISES.map((exercise) => getBadgeDefinition(exercise));
+  return getActiveExercises().map((exercise) => getBadgeDefinition(exercise));
 }

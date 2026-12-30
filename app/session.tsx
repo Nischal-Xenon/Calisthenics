@@ -97,6 +97,7 @@ export default function SessionScreen() {
     setActiveSession,
     commitSessionSplit,
     applyCompletionChoice,
+    requestNextLevel,
     toggleShowcase,
   } = useAppState();
 
@@ -110,6 +111,14 @@ export default function SessionScreen() {
   const [restDone, setRestDone] = useState(false);
   const [nextIsNewExercise, setNextIsNewExercise] = useState(false);
   const [summary, setSummary] = useState<CommitResult | null>(null);
+  /** The exercise whose next level is currently being loaded from the server. */
+  const [advancePending, setAdvancePending] = useState<string | null>(null);
+  /** The offline notice shown when the next level cannot be loaded. */
+  const [advanceNotice, setAdvanceNotice] = useState<{
+    message: string;
+    detail?: string;
+    exerciseId: string;
+  } | null>(null);
 
   const sessionRef = useRef<ActiveSession | null>(null);
   sessionRef.current = activeSession;
@@ -588,6 +597,31 @@ export default function SessionScreen() {
     );
   }, [commitSessionSplit, router, setActiveSession]);
 
+  /**
+   * "Move to Next Level" is online-gated: the next node has to be assigned by
+   * the server. When the server cannot be reached nothing is unlocked — the
+   * athlete sees the offline notice with a Retry button instead.
+   */
+  const requestAdvance = useCallback(
+    async (exerciseId: string) => {
+      setAdvancePending(exerciseId);
+      const result = await requestNextLevel(exerciseId);
+      setAdvancePending(null);
+
+      if (result.status !== 'ok') {
+        setAdvanceNotice({
+          message: result.message,
+          detail: result.detail,
+          exerciseId,
+        });
+        return;
+      }
+
+      applyCompletionChoice(exerciseId, 'advance');
+    },
+    [applyCompletionChoice, requestNextLevel]
+  );
+
   const finishSession = useCallback(() => {
     setActiveSession(null);
     router.replace('/(tabs)');
@@ -717,8 +751,9 @@ export default function SessionScreen() {
               applyCompletionChoice(exerciseId, 'increase');
             }}
             onAdvance={(exerciseId) => {
-              applyCompletionChoice(exerciseId, 'advance');
+              void requestAdvance(exerciseId);
             }}
+            advancePending={advancePending}
             onPin={toggleShowcase}
             onDone={finishSession}
           />
@@ -780,6 +815,45 @@ export default function SessionScreen() {
             >
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Offline notice — the next level could not be loaded from the server */}
+      <Modal
+        visible={advanceNotice !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAdvanceNotice(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setAdvanceNotice(null)}>
+          <Pressable style={styles.modalCard} onPress={() => undefined}>
+            <View style={styles.noticeIconRow}>
+              <AlertTriangle size={18} color={colors.warn} />
+              <Text style={styles.modalTitle}>Next level unavailable</Text>
+            </View>
+            <Text style={styles.modalSubtitle}>{advanceNotice?.message}</Text>
+            {advanceNotice?.detail ? (
+              <Text style={styles.noticeDetail}>{advanceNotice.detail}</Text>
+            ) : null}
+            <View style={styles.noticeActions}>
+              <Pressable
+                style={styles.noticeSecondary}
+                onPress={() => setAdvanceNotice(null)}
+              >
+                <Text style={styles.cancelText}>Not now</Text>
+              </Pressable>
+              <Pressable
+                style={styles.noticePrimary}
+                onPress={() => {
+                  const exerciseId = advanceNotice?.exerciseId;
+                  setAdvanceNotice(null);
+                  if (exerciseId) void requestAdvance(exerciseId);
+                }}
+              >
+                <Text style={styles.noticePrimaryText}>Retry</Text>
+              </Pressable>
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -1270,6 +1344,7 @@ function SummaryPhase({
   onAdvance,
   onPin,
   onDone,
+  advancePending,
 }: {
   session: ActiveSession;
   totals: {
@@ -1284,6 +1359,7 @@ function SummaryPhase({
   onAdvance: (exerciseId: string) => void;
   onPin: (badgeId: string) => void;
   onDone: () => void;
+  advancePending: string | null;
 }) {
   const xpEarned = summary?.xpEarned ?? session.xpAwarded;
   const unlocked = summary?.unlockedBadgeIds ?? session.unlockedBadgeIds;
@@ -1364,11 +1440,19 @@ function SummaryPhase({
                   <ChevronRight size={17} color={colors.accent} />
                 </Pressable>
                 <Pressable
-                  style={styles.choiceRow}
+                  style={[
+                    styles.choiceRow,
+                    advancePending === exerciseId && styles.choiceRowPending,
+                  ]}
+                  disabled={advancePending !== null}
                   onPress={() => onAdvance(exerciseId)}
                 >
                   <View style={styles.choiceTextWrap}>
-                    <Text style={styles.choiceTitle}>Move to Next Level</Text>
+                    <Text style={styles.choiceTitle}>
+                      {advancePending === exerciseId
+                        ? 'Loading next level…'
+                        : 'Move to Next Level'}
+                    </Text>
                     <Text style={styles.choiceDescription}>
                       Advance along your path to the next progression.
                     </Text>
@@ -1775,6 +1859,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.md,
   },
+  choiceRowPending: {
+    opacity: 0.6,
+  },
   choiceTextWrap: {
     flex: 1,
   },
@@ -1813,6 +1900,40 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     paddingBottom: spacing.xxl,
     gap: spacing.md,
+  },
+  noticeIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  noticeDetail: {
+    color: colors.textFaint,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  noticeActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  noticeSecondary: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  noticePrimary: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+  },
+  noticePrimaryText: {
+    color: colors.bg,
+    fontSize: 14,
+    fontWeight: '800',
   },
   modalSheet: {
     backgroundColor: colors.card,

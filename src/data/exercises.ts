@@ -1,161 +1,73 @@
+/**
+ * The local fallback catalog.
+ *
+ * The canonical exercise database lives in Supabase (`public.exercises`) and
+ * is reached through `src/data/exerciseStore.ts`. This module only holds the
+ * types and the **offline fallback** copy of the seed data, which keeps the
+ * app usable when the server cannot be reached (Local Preview, first launch
+ * before the first sync, or a dropped connection).
+ *
+ * App screens should never import this module for catalog access — use
+ * `src/data/exerciseStore.ts` instead.
+ */
+
+export * from './exerciseTypes';
+
 import rawDatabase from './exercises.json';
-
-export type MovementPattern =
-  | 'push'
-  | 'pull'
-  | 'core'
-  | 'legs'
-  | 'handstand_press'
-  | 'bridges_mobility'
-  | 'wrist_prep';
-
-export type DifficultyTier = 'easy' | 'medium' | 'hard' | 'elite';
-
-export type Equipment =
-  | 'none'
-  | 'wall'
-  | 'elevated_surface'
-  | 'pullup_bar'
-  | 'parallel_bars'
-  | 'rings'
-  | 'resistance_band';
-
-export type ContraindicationTag =
-  | 'wrist_pain'
-  | 'shoulder_impingement'
-  | 'lower_back_pain'
-  | 'knee_pain'
-  | 'elbow_tendonitis'
-  | 'hypertension_inversion';
-
-export type JointName =
-  | 'shoulder'
-  | 'elbow'
-  | 'wrist'
-  | 'hip'
-  | 'knee'
-  | 'neck'
-  | 'lower_back';
-
-export interface MasteryCriteria {
-  sets: number;
-  reps: number | null;
-  hold_seconds: number | null;
-  rest_seconds: number;
-  tempo: string;
-}
-
-export interface FormGuide {
-  breathing: string;
-  setup_steps: string[];
-  execution_cues: string[];
-  muscles_to_feel: string;
-  avoid_feeling: string;
-}
-
-export interface CommonMistake {
-  mistake_id: string;
-  title: string;
-  why_it_matters: string;
-  fix: string;
-  broken_joints: JointName[];
-}
-
-export interface AnimationKeyframe {
-  t: number;
-  shoulder: number;
-  elbow: number;
-  wrist: number;
-  hip: number;
-  knee: number;
-}
-
-export interface MistakeAnimation {
-  mistake_id: string;
-  highlight_joints: JointName[];
-  override: Partial<Record<'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee', number>>;
-}
-
-export interface ExerciseAnimation {
-  view: 'front' | 'side';
-  prop: 'floor' | 'wall' | 'box' | 'bar';
-  cycle_ms: number;
-  highlight_joints: JointName[];
-  keyframes: AnimationKeyframe[];
-  mistake_animations: MistakeAnimation[];
-}
-
-export interface Exercise {
-  exercise_id: string;
-  name: string;
-  movement_pattern: MovementPattern;
-  level: number;
-  difficulty_tier: DifficultyTier;
-  base_xp: number;
-  primary_muscles: string[];
-  secondary_muscles: string[];
-  equipment_required: Equipment[];
-  prerequisite_ids: string[];
-  joint_friendly_alt_ids: string[];
-  contraindication_tags: ContraindicationTag[];
-  is_straight_arm_tendon_intensive: boolean;
-  age_safe_under_18: boolean;
-  mastery_criteria: MasteryCriteria;
-  skip_test_description: string;
-  form_guide: FormGuide;
-  common_mistakes: CommonMistake[];
-  animation: ExerciseAnimation;
-}
-
-export interface ExerciseDatabase {
-  schema_version: string;
-  description: string;
-  allowed_enums: {
-    movement_pattern: MovementPattern[];
-    difficulty_tier: DifficultyTier[];
-    equipment_required: Equipment[];
-    contraindication_tags: ContraindicationTag[];
-  };
-  exercises: Exercise[];
-}
+import { Exercise, ExerciseDatabase } from './exerciseTypes';
+import { catalogState } from './catalogState';
 
 export const database = rawDatabase as unknown as ExerciseDatabase;
 
+/**
+ * The bundled fallback catalog. It is only used when the server catalog has
+ * not been loaded yet.
+ */
+export const FALLBACK_EXERCISES: Exercise[] = database.exercises;
+
+/** @deprecated Use `getCatalogExercises()` from `src/data/exerciseStore.ts`. */
 export const ALL_EXERCISES: Exercise[] = database.exercises;
 
-export const MOVEMENT_PATTERNS: MovementPattern[] = database.allowed_enums.movement_pattern;
-
-export const EQUIPMENT_OPTIONS: Equipment[] = database.allowed_enums.equipment_required;
-
-export const CONTRAINDICATION_TAGS: ContraindicationTag[] =
-  database.allowed_enums.contraindication_tags;
-
-/** The five progressive tracks surfaced in the Skill Tree tab. */
-export const TRACKS: MovementPattern[] = ['wrist_prep', 'push', 'pull', 'core', 'legs'];
-
-export const TRACK_LABELS: Record<MovementPattern, string> = {
-  wrist_prep: 'Wrist Prep',
-  push: 'Push',
-  pull: 'Pull',
-  core: 'Core',
-  legs: 'Legs',
-  handstand_press: 'Handstand & Press',
-  bridges_mobility: 'Bridges & Mobility',
-};
-
-export function getExerciseById(id: string): Exercise | undefined {
-  return ALL_EXERCISES.find((exercise) => exercise.exercise_id === id);
+/**
+ * Every exercise in the active catalog.
+ *
+ * The catalog itself is owned by `src/data/exerciseStore.ts` (server → cache →
+ * bundled fallback). Reading it through this shared state means the DAG and
+ * session helpers always work against the live catalog without their logic
+ * having to be rewritten.
+ */
+export function getActiveExercises(): Exercise[] {
+  const active = catalogState.exercises;
+  return active.length > 0 ? active : FALLBACK_EXERCISES;
 }
 
-export function getExercisesByPattern(pattern: MovementPattern): Exercise[] {
-  return ALL_EXERCISES.filter((exercise) => exercise.movement_pattern === pattern)
+/** @deprecated Use `getCatalogExercises()` from `src/data/exerciseStore.ts`. */
+export function getAllExercises(): Exercise[] {
+  return getActiveExercises();
+}
+
+/** @deprecated Use `getCatalogExercise()` from `src/data/exerciseStore.ts`. */
+export function getExerciseById(id: string): Exercise | undefined {
+  return getActiveExercises().find((exercise) => exercise.exercise_id === id);
+}
+
+/** @deprecated Use `getCatalogExercisesByPattern()` from the exercise store. */
+export function getExercisesByPattern(
+  pattern: Exercise['movement_pattern']
+): Exercise[] {
+  return getActiveExercises()
+    .filter((exercise) => exercise.movement_pattern === pattern)
     .sort((a, b) => a.level - b.level);
 }
 
-export function getExercisesByEquipment(equipment: Equipment): Exercise[] {
+/** @deprecated Use `getCatalogExercisesByEquipment()` from the exercise store. */
+export function getExercisesByEquipment(
+  equipment: Exercise['equipment_required'][number]
+): Exercise[] {
   return ALL_EXERCISES.filter((exercise) => exercise.equipment_required.includes(equipment));
 }
 
+/** @deprecated Use `searchCatalog()` from `src/data/exerciseStore.ts`. */
 export function searchExercises(query: string): Exercise[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return ALL_EXERCISES;
@@ -174,12 +86,14 @@ export function searchExercises(query: string): Exercise[] {
   });
 }
 
+/** @deprecated Use `getCatalogPrerequisites()` from the exercise store. */
 export function getPrerequisites(exercise: Exercise): Exercise[] {
   return exercise.prerequisite_ids
     .map((id) => getExerciseById(id))
     .filter((value): value is Exercise => Boolean(value));
 }
 
+/** @deprecated Use `getCatalogAlternatives()` from the exercise store. */
 export function getJointFriendlyAlternatives(exercise: Exercise): Exercise[] {
   return exercise.joint_friendly_alt_ids
     .map((id) => getExerciseById(id))
@@ -193,7 +107,7 @@ export function getJointFriendlyAlternatives(exercise: Exercise): Exercise[] {
  */
 export function getJointSafeAlternative(
   exercise: Exercise,
-  activePainTags: ContraindicationTag[]
+  activePainTags: Exercise['contraindication_tags']
 ): Exercise | undefined {
   if (activePainTags.length === 0) return undefined;
 
@@ -209,7 +123,7 @@ export function getJointSafeAlternative(
 
 export function isContraindicated(
   exercise: Exercise,
-  activePainTags: ContraindicationTag[]
+  activePainTags: Exercise['contraindication_tags']
 ): boolean {
   return exercise.contraindication_tags.some((tag) => activePainTags.includes(tag));
 }

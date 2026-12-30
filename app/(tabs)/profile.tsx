@@ -27,7 +27,7 @@ import {
 import { ExerciseBadge } from '../../src/components/ExerciseBadge';
 import { StrideCalibrationModal } from '../../src/components/StrideCalibrationModal';
 import { Badge, Card, Chip, PrimaryButton, ProgressBar, SectionTitle } from '../../src/components/ui';
-import { ALL_EXERCISES, CONTRAINDICATION_TAGS, EQUIPMENT_OPTIONS } from '../../src/data/exercises';
+import { CONTRAINDICATION_TAGS, EQUIPMENT_OPTIONS, getActiveExercises } from '../../src/data/exercises';
 import { getAllBadgeDefinitions, withAlpha } from '../../src/lib/badges';
 import {
   GOALS,
@@ -172,7 +172,7 @@ export default function ProfileScreen() {
         <Card style={styles.card}>
           <View style={styles.statRow}>
             <Stat label="Total XP" value={String(progress.totalXp)} />
-            <Stat label="Mastered" value={`${masteredCount}/${ALL_EXERCISES.length}`} />
+            <Stat label="Mastered" value={`${masteredCount}/${getActiveExercises().length}`} />
             <Stat label="Streak" value={`${progress.currentStreak}d`} />
             <Stat
               label="Freezes"

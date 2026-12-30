@@ -1,10 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
   ChevronLeft,
+  CloudOff,
   Link2,
   ShieldCheck,
   TrendingUp,
@@ -24,6 +25,7 @@ import {
   getJointFriendlyAlternatives,
   getPrerequisites,
 } from '../../src/data/exercises';
+import { OFFLINE_NEXT_LEVEL_MESSAGE } from '../../src/data/exerciseStore';
 import { withAlpha } from '../../src/lib/badges';
 import {
   canTryNextLevel,
@@ -40,10 +42,16 @@ export default function ExerciseDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, progress } = useAppState();
+  const { profile, progress, requestNextLevel, applyCompletionChoice } = useAppState();
 
   const [tab, setTab] = useState<Tab>('how');
   const [activeMistakeId, setActiveMistakeId] = useState<string | null>(null);
+  const [nextPending, setNextPending] = useState(false);
+  const [nextNoticeOpen, setNextNoticeOpen] = useState(false);
+  const [nextNotice, setNextNotice] = useState<{
+    message: string;
+    detail?: string;
+  }>({ message: OFFLINE_NEXT_LEVEL_MESSAGE });
 
   const exercise = useMemo(() => (id ? getExerciseById(id) : undefined), [id]);
 
@@ -72,6 +80,25 @@ export default function ExerciseDetailScreen() {
   const handleStartSession = useCallback(() => {
     router.push('/session');
   }, [router]);
+
+  /**
+   * "Try Next Level" needs the server to hand out the next node — when the
+   * server is unreachable nothing is unlocked and the offline notice appears.
+   */
+  const handleTryNextLevel = useCallback(async () => {
+    if (!exercise) return;
+    setNextPending(true);
+    const result = await requestNextLevel(exercise.exercise_id);
+    setNextPending(false);
+
+    if (result.status !== 'ok') {
+      setNextNotice({ message: result.message, detail: result.detail });
+      setNextNoticeOpen(true);
+      return;
+    }
+
+    applyCompletionChoice(exercise.exercise_id, 'advance');
+  }, [exercise, requestNextLevel, applyCompletionChoice]);
 
   if (!exercise) {
     return (
@@ -212,6 +239,13 @@ export default function ExerciseDetailScreen() {
                   <Text style={styles.lockedNoteText}>{tryNext.reason}</Text>
                 </View>
               )}
+              <PrimaryButton
+                label={nextPending ? 'Loading next level…' : 'Try Next Level'}
+                tone="ghost"
+                disabled={nextPending || !tryNext.allowed}
+                onPress={() => void handleTryNextLevel()}
+                icon={<TrendingUp size={16} color={colors.text} />}
+              />
             </>
           ) : null}
         </Card>
@@ -375,6 +409,43 @@ export default function ExerciseDetailScreen() {
         ) : null}
       </ScrollView>
 
+      {/* Offline notice — the next level could not be loaded from the server */}
+      <Modal
+        visible={nextNoticeOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNextNoticeOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setNextNoticeOpen(false)}>
+          <Pressable style={styles.modalSheet} onPress={() => undefined}>
+            <View style={styles.noticeIconRow}>
+              <CloudOff size={18} color={colors.warn} />
+              <Text style={styles.modalTitle}>Next level unavailable</Text>
+            </View>
+            <Text style={styles.modalSubtitle}>{nextNotice.message}</Text>
+            {nextNotice.detail ? (
+              <Text style={styles.guideText}>{nextNotice.detail}</Text>
+            ) : null}
+            <View style={styles.noticeActions}>
+              <Pressable
+                style={styles.noticeSecondary}
+                onPress={() => setNextNoticeOpen(false)}
+              >
+                <Text style={styles.noticeCancelText}>Not now</Text>
+              </Pressable>
+              <Pressable
+                style={styles.noticePrimary}
+                onPress={() => {
+                  setNextNoticeOpen(false);
+                  void handleTryNextLevel();
+                }}
+              >
+                <Text style={styles.noticePrimaryText}>Retry</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -725,6 +796,40 @@ const styles = StyleSheet.create({
   linkMeta: {
     color: colors.textFaint,
     fontSize: 11,
+  },
+  noticeIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  noticeActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  noticeSecondary: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  noticeCancelText: {
+    color: colors.textMuted,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  noticePrimary: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+  },
+  noticePrimaryText: {
+    color: colors.bg,
+    fontSize: 14,
+    fontWeight: '800',
   },
   modalBackdrop: {
     flex: 1,

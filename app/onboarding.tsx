@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,6 +16,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  LocateFixed,
+  MapPin,
   ShieldAlert,
 } from 'lucide-react-native';
 
@@ -27,6 +30,21 @@ import {
   PrimaryButton,
   SectionTitle,
 } from '../src/components/ui';
+import { PickerOption, SearchablePicker } from '../src/components/SearchablePicker';
+import {
+  COUNTRIES,
+  countryFlag,
+  getCountry,
+  searchCountries,
+} from '../src/data/countries';
+import {
+  formatUtcOffset,
+  getCountryForTimezone,
+  getDeviceTimezone,
+  getTimezoneOffsetMinutes,
+  listTimezones,
+  searchTimezones,
+} from '../src/data/timezones';
 import {
   ContraindicationTag,
   EQUIPMENT_OPTIONS,
@@ -109,6 +127,44 @@ export default function OnboardingScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const scrollRef = useRef<ScrollView>(null);
 
+  const [countryPickerOpen, setCountryPickerOpen] = useState(false);
+  const [timezonePickerOpen, setTimezonePickerOpen] = useState(false);
+  const [localeNotice, setLocaleNotice] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+
+  const countryOptions = useMemo<PickerOption[]>(
+    () =>
+      COUNTRIES.map((country) => ({
+        id: country.code,
+        title: country.name,
+        leading: countryFlag(country.code),
+        trailing: country.code,
+      })),
+    []
+  );
+
+  const timezoneOptions = useMemo<PickerOption[]>(
+    () =>
+      listTimezones().map((option) => ({
+        id: option.id,
+        title: option.label,
+        subtitle: option.id === 'UTC' ? 'UTC' : option.id,
+        trailing: formatUtcOffset(option.offsetMinutes),
+      })),
+    []
+  );
+
+  const selectedCountry = draft.countryCode ? getCountry(draft.countryCode) : undefined;
+
+  const timezoneOffsetLabel = useMemo(() => {
+    if (!draft.timezone) return null;
+    try {
+      return formatUtcOffset(getTimezoneOffsetMinutes(draft.timezone));
+    } catch {
+      return null;
+    }
+  }, [draft.timezone]);
+
   const isUnder18 = draft.age !== null && draft.age < 18;
   const redFlag = useMemo(
     () => PAR_Q_QUESTIONS.some((question) => draft.parQPlusAnswers[question.key] === true),
@@ -123,6 +179,96 @@ export default function OnboardingScreen() {
     });
     setErrors({});
   }, []);
+
+  /**
+   * Fills the timezone from the device clock (no GPS involved) and, when the
+   * zone maps to a known country, suggests that country too.
+   */
+  const autoDetectTimezone = useCallback(() => {
+    const zone = getDeviceTimezone();
+    if (!zone) {
+      setLocaleNotice(
+        'This device does not report a timezone — please pick one from the list.'
+      );
+      setTimezonePickerOpen(true);
+      return;
+    }
+
+    const country = getCountryForTimezone(zone);
+    patch({
+      timezone: zone,
+      ...(country && !draft.countryCode ? { countryCode: country } : {}),
+    });
+    setLocaleNotice(
+      `Timezone set to ${zone.replace(/_/g, ' ')} (${formatUtcOffset(
+        getTimezoneOffsetMinutes(zone)
+      )}).`
+    );
+  }, [draft.countryCode, patch]);
+
+  /**
+   * Asks for consent, then uses a coarse position to fill in the country.
+   * The position itself is never stored — only the resulting ISO country code.
+   */
+  const requestCountryFromLocation = useCallback(() => {
+    Alert.alert(
+      'Use approximate location?',
+      'This reads your approximate area once and turns it into your country, so you appear on the right national leaderboard. Your coordinates are never stored or sent anywhere else. You can always pick your country by hand instead.',
+      [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Allow', onPress: () => void detectCountry() },
+      ]
+    );
+  }, []);
+
+  const detectCountry = useCallback(async () => {
+    setLocating(true);
+    setLocaleNotice(null);
+    try {
+      const Location = await import('expo-location');
+
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') {
+        setLocaleNotice(
+          'Location permission was not granted — please choose your country from the list.'
+        );
+        setCountryPickerOpen(true);
+        return;
+      }
+
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+
+      const places = await Location.reverseGeocodeAsync({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      });
+
+      const place = places[0];
+      const isoCode = place?.isoCountryCode ?? null;
+      if (!isoCode) {
+        setLocaleNotice(
+          'We could not work out your country from that location — please choose it from the list.'
+        );
+        setCountryPickerOpen(true);
+        return;
+      }
+
+      const country = getCountry(isoCode);
+      patch({ countryCode: isoCode });
+      setLocaleNotice(
+        `Country set to ${country?.name ?? isoCode} (${isoCode}).`
+      );
+    } catch {
+      setLocaleNotice(
+        'Approximate location is not available here — please choose your country from the list.'
+      );
+      setCountryPickerOpen(true);
+    } finally {
+      setLocating(false);
+    }
+  }, [patch]);
 
   const validateStep = useCallback((): boolean => {
     const next: Record<string, string> = {};
@@ -361,31 +507,74 @@ export default function OnboardingScreen() {
 
             <Card>
               <SectionTitle title="Locale" subtitle="Leaderboards and daily quest timing" />
-              <Field label="Country code" error={undefined}>
-                <TextInput
-                  style={styles.input}
-                  value={draft.countryCode ?? ''}
-                  onChangeText={(value) =>
-                    patch({ countryCode: value.toUpperCase().slice(0, 2) || null })
-                  }
-                  autoCapitalize="characters"
-                  placeholder="US"
-                  placeholderTextColor={colors.textFaint}
-                  accessibilityLabel="Country code"
-                />
+
+              <Field label="Country">
+                <Pressable
+                  style={styles.pickerButton}
+                  onPress={() => setCountryPickerOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Choose your country"
+                >
+                  <Text style={styles.pickerEmoji}>
+                    {selectedCountry ? countryFlag(selectedCountry.code) : '🌍'}
+                  </Text>
+                  <View style={styles.pickerTextWrap}>
+                    <Text style={styles.pickerValue}>
+                      {selectedCountry ? selectedCountry.name : 'Select a country'}
+                    </Text>
+                    <Text style={styles.pickerMeta}>
+                      {selectedCountry
+                        ? selectedCountry.code
+                        : 'Used for the national leaderboards'}
+                    </Text>
+                  </View>
+                  <ChevronRight size={18} color={colors.textMuted} />
+                </Pressable>
               </Field>
 
               <Field label="Timezone" error={errors.timezone}>
-                <TextInput
-                  style={[styles.input, errors.timezone ? styles.inputError : null]}
-                  value={draft.timezone ?? ''}
-                  onChangeText={(value) => patch({ timezone: value.trim() || null })}
-                  placeholder="Europe/Berlin"
-                  placeholderTextColor={colors.textFaint}
-                  autoCapitalize="none"
-                  accessibilityLabel="Timezone"
-                />
+                <Pressable
+                  style={styles.pickerButton}
+                  onPress={() => setTimezonePickerOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Choose your timezone"
+                >
+                  <View style={styles.pickerTextWrap}>
+                    <Text style={styles.pickerValue}>
+                      {draft.timezone ? draft.timezone.replace(/_/g, ' ') : 'Select a timezone'}
+                    </Text>
+                    <Text style={styles.pickerMeta}>
+                      {timezoneOffsetLabel ?? 'Sets your daily quest and streak timing'}
+                    </Text>
+                  </View>
+                  <ChevronRight size={18} color={colors.textMuted} />
+                </Pressable>
               </Field>
+
+              <View style={styles.localeActions}>
+                <PrimaryButton
+                  label="Use Device Timezone"
+                  tone="ghost"
+                  onPress={autoDetectTimezone}
+                  icon={<LocateFixed size={16} color={colors.text} />}
+                />
+                <PrimaryButton
+                  label={
+                    locating
+                      ? 'Locating…'
+                      : 'Use Approximate Location for Country'
+                  }
+                  tone="ghost"
+                  disabled={locating}
+                  onPress={requestCountryFromLocation}
+                  icon={<MapPin size={16} color={colors.text} />}
+                />
+              </View>
+
+              {localeNotice ? (
+                <Text style={styles.localeNotice}>{localeNotice}</Text>
+              ) : null}
+
               <Text style={styles.hint}>
                 The timezone is locked after onboarding so daily quests and streaks stay
                 consistent.
@@ -601,6 +790,42 @@ export default function OnboardingScreen() {
           <PrimaryButton label="Start Training" onPress={finish} />
         )}
       </View>
+
+      <SearchablePicker
+        visible={countryPickerOpen}
+        title="Choose your country"
+        subtitle="National leaderboards are grouped by country"
+        options={countryOptions}
+        selectedId={draft.countryCode ?? null}
+        searchPlaceholder="Search countries…"
+        emptyLabel="No country matches that search"
+        onSelect={(option) => {
+          patch({ countryCode: option.id });
+          setLocaleNotice(
+            `Country set to ${option.title} (${option.id}).`
+          );
+        }}
+        onClose={() => setCountryPickerOpen(false)}
+      />
+
+      <SearchablePicker
+        visible={timezonePickerOpen}
+        title="Choose your timezone"
+        subtitle="Your daily quest and streak reset at local midnight"
+        options={timezoneOptions}
+        selectedId={draft.timezone ?? null}
+        searchPlaceholder="Search timezones…"
+        emptyLabel="No timezone matches that search"
+        onSelect={(option) => {
+          patch({ timezone: option.id });
+          const country = getCountryForTimezone(option.id);
+          if (country && !draft.countryCode) {
+            patch({ countryCode: country });
+          }
+          setLocaleNotice(`Timezone set to ${option.id.replace(/_/g, ' ')}.`);
+        }}
+        onClose={() => setTimezonePickerOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -707,6 +932,44 @@ const styles = StyleSheet.create({
     color: colors.textFaint,
     fontSize: 11,
     lineHeight: 16,
+  },
+  pickerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    minHeight: 56,
+  },
+  pickerEmoji: {
+    fontSize: 22,
+  },
+  pickerTextWrap: {
+    flex: 1,
+  },
+  pickerValue: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  pickerMeta: {
+    color: colors.textFaint,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  localeActions: {
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  localeNotice: {
+    color: colors.info,
+    fontSize: 11,
+    lineHeight: 16,
+    marginBottom: spacing.sm,
   },
   row: {
     flexDirection: 'row',

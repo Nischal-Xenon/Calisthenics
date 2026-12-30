@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Activity, Dumbbell, LogIn, ShieldCheck, UserPlus } from 'lucide-react-native';
+import { Activity, AlertTriangle, Dumbbell, LogIn, ShieldCheck, UserPlus } from 'lucide-react-native';
 
 import { colors, radius, spacing } from '../src/theme';
 import { getSupabase } from '../src/lib/supabase';
@@ -237,6 +237,18 @@ export default function AuthScreen() {
 
           {!supabaseAvailable ? (
             <>
+              <View style={styles.configNotice}>
+                <View style={styles.configNoticeRow}>
+                  <AlertTriangle color={colors.warn} size={15} strokeWidth={2.4} />
+                  <Text style={styles.configNoticeTitle}>
+                    Supabase is not configured on this build.
+                  </Text>
+                </View>
+                <Text style={styles.configNoticeHint}>
+                  Check your env var names and restart the dev server / preview bundle.
+                </Text>
+              </View>
+
               <View style={styles.divider}>
                 <View style={styles.dividerLine} />
                 <Text style={styles.dividerText}>OR</Text>
@@ -437,5 +449,30 @@ const styles = StyleSheet.create({  root: {
     textAlign: 'center',
     marginTop: spacing.sm,
     lineHeight: 16,
+  },
+  configNotice: {
+    backgroundColor: colors.warnDim,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.warn,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+  configNoticeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  configNoticeTitle: {
+    color: colors.warn,
+    fontSize: 12,
+    fontWeight: '800',
+    flex: 1,
+  },
+  configNoticeHint: {
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 6,
   },
 });

@@ -1,9 +1,9 @@
 import {
-  ALL_EXERCISES,
   ContraindicationTag,
   Equipment,
   Exercise,
   MovementPattern,
+  getActiveExercises,
   getExerciseById,
   getExercisesByPattern,
 } from '../data/exercises';
@@ -410,7 +410,8 @@ export interface DagNode {
  */
 export function buildDag(patterns: MovementPattern[]): DagNode[] {
   const included = new Set<string>();
-  const byId = new Map(ALL_EXERCISES.map((exercise) => [exercise.exercise_id, exercise]));
+  const catalog = getActiveExercises();
+  const byId = new Map(catalog.map((exercise) => [exercise.exercise_id, exercise]));
 
   const visit = (id: string): void => {
     if (included.has(id)) return;
@@ -420,11 +421,11 @@ export function buildDag(patterns: MovementPattern[]): DagNode[] {
     for (const prerequisite of exercise.prerequisite_ids) visit(prerequisite);
   };
 
-  for (const exercise of ALL_EXERCISES) {
+  for (const exercise of catalog) {
     if (patterns.includes(exercise.movement_pattern)) visit(exercise.exercise_id);
   }
 
-  return ALL_EXERCISES.filter((exercise) => included.has(exercise.exercise_id)).map(
+  return catalog.filter((exercise) => included.has(exercise.exercise_id)).map(
     (exercise) => ({
       exercise,
       prerequisites: exercise.prerequisite_ids.filter((id) => included.has(id)),
@@ -440,7 +441,7 @@ export function buildDag(patterns: MovementPattern[]): DagNode[] {
  */
 export function buildGoalPath(
   goalIds: GoalId[] | GoalId,
-  exercises: Exercise[] = ALL_EXERCISES,
+  exercises: Exercise[] = getActiveExercises(),
   progressMap: Record<string, ExerciseProgress> = {}
 ): Exercise[] {
   const goals = Array.isArray(goalIds) ? goalIds : [goalIds];
@@ -523,7 +524,7 @@ export function getDagFrontier(
   goalIds: GoalId[] | GoalId,
   progress: ProgressState
 ): Exercise[] {
-  const path = buildGoalPath(goalIds, ALL_EXERCISES, progress.exerciseProgress);
+  const path = buildGoalPath(goalIds, getActiveExercises(), progress.exerciseProgress);
   return path.filter((exercise) => {
     const entry = progress.exerciseProgress[exercise.exercise_id];
     if (entry?.mastered) return false;
@@ -537,7 +538,7 @@ export function getNextOnPath(
   exerciseId: string,
   progress: ProgressState
 ): Exercise | undefined {
-  const path = buildGoalPath(goalIds, ALL_EXERCISES, progress.exerciseProgress);
+  const path = buildGoalPath(goalIds, getActiveExercises(), progress.exerciseProgress);
   const index = path.findIndex((exercise) => exercise.exercise_id === exerciseId);
   if (index === -1) return undefined;
   return path.slice(index + 1).find((exercise) => !progress.exerciseProgress[exercise.exercise_id]?.mastered);

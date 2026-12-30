@@ -25,6 +25,9 @@ Everything the app decides — workout assignment, prerequisite pathing, XP, lev
 - **No one-tap shortcuts** — the Today tab and the exercise reference screen offer no "Complete" button. XP and mastery can only be earned by performing the real sets inside the player.
 - **Crash-safe sessions** — the in-progress session (`currentPhase`, `exerciseIndex`, `setIndex`, `loggedSets`, `startedAt`) is written to AsyncStorage after every logged set, so closing the app mid-workout brings back a **Resume Session** button.
 - **Four tabs** — Today, Tracks, Leaderboard and Profile. The exercise library is retained as a read-only form reference but is no longer a visible tab.
+- **Searchable locale pickers** — the onboarding wizard picks the country and the timezone from searchable modal sheets (flag + full name + ISO code, IANA zone + live UTC offset) instead of free-text fields. "Use Device Timezone" reads `Intl.DateTimeFormat().resolvedOptions().timeZone` (no GPS), and "Use Approximate Location for Country" asks for explicit consent before a single coarse `expo-location` fix that is reverse-geocoded to an ISO country code — the coordinates are never stored.
+- **Server-side exercise catalog** — `public.exercises` in Supabase is the source of truth for the catalog. The app syncs it in the background and keeps a local fallback so it stays usable offline.
+- **Online-gated progression** — today's assigned workout runs 100% offline from the assigned cache, while "Move to Next Level", "Try Next Level" and "Change Aim" fetch the newly assigned node from the server. When the server cannot be reached nothing is unlocked: the athlete sees "Connect to the internet to load your next level." with a Retry button.
 
 ## Getting started
 
@@ -60,6 +63,20 @@ Apply `supabase/schema.sql` in the Supabase SQL editor. It creates:
 
 Plus triggers that create a profile row for every new auth user and keep `updated_at` fresh.
 
+### v5 migration — the exercise catalog
+
+Apply `supabase/migrations_v5_exercises.sql` after the base schema. It creates:
+
+- `public.exercises` — one row per exercise, mirroring the app's `Exercise` shape (`movement_pattern`, `level`, `difficulty_tier`, `base_xp`, muscle/equipment/prerequisite/joint-friendly arrays, mastery criteria, form guide, common mistakes and the animation keyframes).
+- Row-level security is **enabled**, and the only policy is `exercises_select_authenticated` — `SELECT` for authenticated users. There are deliberately **no** INSERT, UPDATE or DELETE policies, so the catalog can only be written from the SQL editor or a trusted backend.
+- Indexes on `movement_pattern`, `level` and a GIN index on `prerequisite_ids` (used by the "next level" lookup), plus an `updated_at` trigger.
+
+Seed it with `supabase/seed_exercises.sql` — a single upsert of all 22 exercises with `on conflict (exercise_id) do update`, so it is safe to re-run after changing the dataset. Regenerate the seed from the bundled JSON with:
+
+```bash
+bun run scripts/generate_exercise_seed.ts
+```
+
 ### v4 migration
 
 Apply `supabase/migrations_v4_leaderboards.sql` after the base schema. It is additive and adds:
@@ -74,11 +91,29 @@ Neither RPC ever returns email, age, height, weight, sex, PAR-Q+ answers or `und
 
 ### Permissions
 
+The optional country-by-location helper needs location permission. `expo-location` is registered as a config plugin in `app.json` with `locationWhenInUsePermission` (iOS) and coarse location permissions (Android). It is only ever used after an explicit in-app consent prompt; denial or unavailability falls back to the manual searchable country picker.
+
 Step tracking needs motion/activity-recognition permission. `expo-sensors` is registered as a config plugin in `app.json` with `NSMotionUsageDescription` (iOS) and `ACTIVITY_RECOGNITION` / `BODY_SENSORS` (Android). On web, simulators or after a denial, the app falls back to an unavailable provider that explains why no steps are counted.
 
 ## Offline-first sync
 
 Writes land in AsyncStorage immediately and are synced to Supabase in the background (debounced). The app is fully usable with no network.
+
+### The exercise store
+
+`src/data/exerciseStore.ts` is the single entry point to the catalog. It keeps three tiers:
+
+1. `server` — the catalog fetched from `public.exercises` (the source of truth).
+2. `cache` — the last snapshot written to AsyncStorage under `calisthenics.exerciseCatalog.v1`.
+3. `local` — the bundled fallback copy (`src/data/exercises.json`), used in Local Preview and before the first successful sync.
+
+On top of that an **assigned-only cache** is written under `calisthenics.assignedExercises.v1`. It holds exactly what the athlete needs today: the mandatory warm-up block, the active main DAG frontier and their `joint_friendly_alt_ids`. Today's session therefore runs completely offline from that cache.
+
+Unlocking the *next* level is deliberately different. `loadNextLevel(exerciseId)` queries the server for the node that lists the current exercise as a prerequisite. If the request fails, the call returns `status: 'offline'` with the message *"Connect to the internet to load your next level."* and **nothing is unlocked**: the current exercise and all logged progress stay untouched and the UI shows a Retry button. The next level is never faked from the local catalog.
+
+This gate applies whenever Supabase is configured. In **Local Preview** (no Supabase credentials at all) there is no server to reach, so the bundled catalog stays authoritative for the preview flow and the Today tab shows a small "Offline Preview" badge instead.
+
+`src/data/exercises.ts` keeps the deprecated `getExerciseById` / `ALL_EXERCISES` helpers working by delegating to the store's active catalog, so the DAG and session logic was not rewritten.
 
 ## Scripts
 
@@ -100,13 +135,19 @@ app/                    expo-router screens
 src/
   data/                 bundled exercise dataset + typed accessors
                          + cooldown.ts (typed cool-down routine constant)
+                         + countries.ts / timezones.ts (locale picker data)
+                         + exerciseTypes.ts (pure types) + exerciseStore.ts (hybrid catalog)
   lib/                  progress/DAG engine, supabase client, sync, hashing, badges,
                          steps engine, leaderboard/friends, session.ts (plan + state)
   state/AppState.tsx    app state, persistence, background sync
   components/           shared UI, exercise mannequin, collectible badge,
-                         stride calibration sheet, phase progress bar, session timers
+                         stride calibration sheet, phase progress bar, session timers,
+                         SearchablePicker.tsx (searchable modal picker)
 supabase/schema.sql     base tables, RLS policies, triggers
 supabase/migrations_v4_leaderboards.sql   friends, step logs, leaderboard RPCs
+supabase/migrations_v5_exercises.sql      server-side exercise catalog (read-only RLS)
+supabase/seed_exercises.sql              upsert seed for all 22 exercises
+scripts/generate_exercise_seed.ts        regenerates the seed from exercises.json
 ```
 
 ## Guided session

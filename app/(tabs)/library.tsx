@@ -7,10 +7,10 @@ import { Search } from 'lucide-react-native';
 import { ExerciseRow } from '../../src/components/ExerciseRow';
 import { Chip, EmptyState } from '../../src/components/ui';
 import {
-  ALL_EXERCISES,
   Equipment,
   EQUIPMENT_OPTIONS,
   Exercise,
+  getActiveExercises,
   getExercisesByPattern,
   MOVEMENT_PATTERNS,
   MovementPattern,
@@ -28,7 +28,7 @@ export default function LibraryScreen() {
   const [equipment, setEquipment] = useState<Equipment | null>(null);
 
   const results = useMemo(() => {
-    let list: Exercise[] = ALL_EXERCISES;
+    let list: Exercise[] = getActiveExercises();
     if (pattern) {
       list = getExercisesByPattern(pattern);
     }
@@ -60,7 +60,7 @@ export default function LibraryScreen() {
         <Text style={styles.eyebrow}>EXERCISE DATABASE</Text>
         <Text style={styles.title}>Library</Text>
         <Text style={styles.subtitle}>
-          {ALL_EXERCISES.length} exercises across {MOVEMENT_PATTERNS.length} movement patterns.
+          {getActiveExercises().length} exercises across {MOVEMENT_PATTERNS.length} movement patterns.
         </Text>
 
         <View style={styles.searchBox}>

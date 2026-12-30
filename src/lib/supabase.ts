@@ -72,4 +72,14 @@ export function getSupabase(): SupabaseClient | null {
   return client;
 }
 
+/** The public project URL, or an empty string when Supabase is not configured. */
+export function getSupabaseUrl(): string {
+  return SUPABASE_URL;
+}
+
+/** The public anon key, or an empty string when Supabase is not configured. */
+export function getSupabaseAnonKey(): string {
+  return SUPABASE_ANON_KEY;
+}
+
 export type { SupabaseClient };

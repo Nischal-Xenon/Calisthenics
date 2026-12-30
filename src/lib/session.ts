@@ -1,5 +1,5 @@
 import {
-  ALL_EXERCISES,
+  getActiveExercises,
   Exercise,
   getExerciseById,
 } from '../data/exercises';
@@ -143,7 +143,7 @@ function buildWarmup(
   );
   if (fromAssignment.length > 0) return fromAssignment;
 
-  return ALL_EXERCISES.filter(
+  return getActiveExercises().filter(
     (exercise) =>
       exercise.movement_pattern === 'wrist_prep' &&
       resolveExerciseForProfile(exercise, profile) !== null
