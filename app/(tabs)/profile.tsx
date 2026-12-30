@@ -13,15 +13,19 @@ import {
   BookOpen,
   Check,
   Dumbbell,
+  Footprints,
   HeartPulse,
   LogOut,
   Pencil,
+  Ruler,
   ShieldAlert,
+  Snowflake,
   Sparkles,
   Trophy,
 } from 'lucide-react-native';
 
 import { ExerciseBadge } from '../../src/components/ExerciseBadge';
+import { StrideCalibrationModal } from '../../src/components/StrideCalibrationModal';
 import { Badge, Card, Chip, PrimaryButton, ProgressBar, SectionTitle } from '../../src/components/ui';
 import { ALL_EXERCISES, CONTRAINDICATION_TAGS, EQUIPMENT_OPTIONS } from '../../src/data/exercises';
 import { getAllBadgeDefinitions, withAlpha } from '../../src/lib/badges';
@@ -38,6 +42,7 @@ import {
   rankColorForLetter,
   xpLevelToUserRank,
 } from '../../src/lib/ranks';
+import { formatDistance } from '../../src/lib/steps';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
@@ -55,10 +60,18 @@ export default function ProfileScreen() {
     signOut,
     localPreview,
     email,
+    steps,
+    enableStepTracking,
+    setCalibratedStepLength,
   } = useAppState();
   const [editingShowcase, setEditingShowcase] = useState(false);
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
 
   const level = useMemo(() => levelFromXp(progress.totalXp), [progress.totalXp]);
+  const stepDistance = useMemo(
+    () => formatDistance(steps.distanceKm, profile.unitPreference),
+    [steps.distanceKm, profile.unitPreference]
+  );
   const playerRank = useMemo(() => xpLevelToUserRank(level.level), [level.level]);
   const [rankFilter, setRankFilter] = useState<RankFilter>('All');
   const levelProgress = level.xpToNext > 0 ? level.xpIntoLevel / level.xpToNext : 0;
@@ -161,6 +174,10 @@ export default function ProfileScreen() {
             <Stat label="Total XP" value={String(progress.totalXp)} />
             <Stat label="Mastered" value={`${masteredCount}/${ALL_EXERCISES.length}`} />
             <Stat label="Streak" value={`${progress.currentStreak}d`} />
+            <Stat
+              label="Freezes"
+              value={String(progress.freezeTokens)}
+            />
             <Stat label="Badges" value={String(earnedBadges.length)} />
           </View>
           <View style={styles.levelBlock}>
@@ -414,9 +431,85 @@ export default function ProfileScreen() {
           ) : null}
         </Card>
 
+        {/* ---------------- Steps & distance ---------------- */}
+        <SectionTitle
+          title="Steps & Distance"
+          subtitle="Hardware-verified steps feed the daily step quest."
+        />
+        <Card style={styles.card}>
+          <View style={styles.readinessRow}>
+            <Footprints size={18} color={steps.permitted ? colors.accent : colors.textFaint} />
+            <View style={styles.readinessText}>
+              <Text style={styles.readinessTitle}>
+                {steps.steps.toLocaleString()} steps today
+              </Text>
+              <Text style={styles.helpText}>
+                {stepDistance.value} {stepDistance.unit} ·{' '}
+                {steps.permitted
+                  ? 'Tracking with the hardware pedometer'
+                  : steps.available
+                    ? 'Permission not granted yet'
+                    : 'No hardware pedometer available'}
+                {steps.flagged ? ' · flagged reading rejected' : ''}
+              </Text>
+            </View>
+            {steps.permitted ? (
+              <Badge label="LIVE" tone="accent" small />
+            ) : (
+              <Badge label="OFF" tone="warn" small />
+            )}
+          </View>
+
+          <View style={styles.readinessRow}>
+            <Snowflake size={18} color={progress.freezeTokens > 0 ? colors.info : colors.textFaint} />
+            <View style={styles.readinessText}>
+              <Text style={styles.readinessTitle}>
+                {progress.freezeTokens} streak freeze
+                {progress.freezeTokens === 1 ? '' : 's'}
+              </Text>
+              <Text style={styles.helpText}>
+                A freeze is used automatically if you miss exactly one day. You earn one
+                every 7 active days, up to 2.
+              </Text>
+            </View>
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setCalibrationOpen(true)}
+            style={styles.linkRow}
+          >
+            <Ruler size={18} color={colors.textMuted} />
+            <Text style={styles.linkText}>
+              Calibrate my stride
+              {profile.calibratedStepLengthCm
+                ? ` (${profile.calibratedStepLengthCm.toFixed(1)} cm)`
+                : ''}
+            </Text>
+            <Text style={styles.linkChevron}>›</Text>
+          </Pressable>
+
+          {!steps.permitted ? (
+            <PrimaryButton
+              label="Enable step tracking"
+              tone="ghost"
+              onPress={() => void enableStepTracking()}
+            />
+          ) : null}
+        </Card>
+
         {/* ---------------- More ---------------- */}
         <SectionTitle title="More" />
         <Card style={styles.card}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/leaderboard')}
+            style={styles.linkRow}
+          >
+            <Trophy size={18} color={colors.warn} />
+            <Text style={styles.linkText}>Leaderboards & friends</Text>
+            <Text style={styles.linkChevron}>›</Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push('/library')}
@@ -445,6 +538,21 @@ export default function ProfileScreen() {
           />
         </Card>
       </ScrollView>
+
+      <StrideCalibrationModal
+        visible={calibrationOpen}
+        onClose={() => setCalibrationOpen(false)}
+        onSave={(cm) => setCalibratedStepLength(cm)}
+        heightCm={profile.heightCm}
+        sex={
+          profile.sex === 'male' || profile.sex === 'female'
+            ? profile.sex
+            : profile.sex === null
+              ? null
+              : 'neutral'
+        }
+        currentCalibrationCm={profile.calibratedStepLengthCm}
+      />
 
       {/* ---------------- Showcase editor ---------------- */}
       <Modal visible={editingShowcase} animationType="slide" transparent onRequestClose={() => setEditingShowcase(false)}>

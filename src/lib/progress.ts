@@ -10,6 +10,7 @@ import {
 import { getBadgeDefinition } from './badges';
 import { seedFromString, seededRandom } from './hash';
 import { RankInfo, levelToRank, xpLevelToUserRank } from './ranks';
+import { StepSource, creditedSteps } from './steps';
 
 /* ------------------------------------------------------------------ */
 /* Goals                                                               */
@@ -118,6 +119,10 @@ export interface UserProfile {
   secondaryGoals: GoalId[];
   showcasedBadgeIds: string[];
   onboardingCompleted: boolean;
+  /** Athlete-calibrated step length in centimetres (overrides the height default). */
+  calibratedStepLengthCm: number | null;
+  /** Short shareable friend code, e.g. `CALI-7K3M`. */
+  friendCode: string | null;
 }
 
 export type ExerciseStatus = 'locked' | 'unlocked' | 'mastered';
@@ -147,6 +152,24 @@ export interface QuestProgress {
   target: number;
 }
 
+/** One calendar day of step activity for the athlete. */
+export interface DailyStepLog {
+  /** Local date key (YYYY-MM-DD) in the athlete's locked timezone. */
+  date: string;
+  /** Raw steps observed, including any above the XP cap. */
+  steps: number;
+  /** Steps that qualify for XP (capped at 15,000/day). */
+  creditedSteps: number;
+  /** Distance derived from steps and the athlete's step length. */
+  distanceKm: number;
+  /** Where the steps came from. */
+  source: StepSource;
+  /** True when an impossible velocity spike was detected. */
+  flagged: boolean;
+  /** Whether the athlete has claimed this day's step-quest XP. */
+  claimed: boolean;
+}
+
 export interface WorkoutSession {
   date: string;
   exerciseIds: string[];
@@ -167,12 +190,20 @@ export interface ProgressState {
   currentStreak: number;
   longestStreak: number;
   lastActiveDate: string | null;
+  /** Streak-freeze tokens available (capped at 2). */
+  freezeTokens: number;
+  /** Number of active days, used to award a freeze token every 7 days. */
+  activeDays: number;
   exerciseProgress: Record<string, ExerciseProgress>;
   quests: Record<string, QuestProgress>;
   sessions: WorkoutSession[];
   badges: Record<string, BadgeProgress>;
+  /** Daily step activity keyed by local date. */
+  stepLogs: Record<string, DailyStepLog>;
   /** Ids of XP events already granted, so retries never double-count. */
   xpEventIds: string[];
+  /** The XP amount granted for each event id, so weekly totals can be summed. */
+  xpEventAmounts: Record<string, number>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -202,6 +233,8 @@ export const emptyProfile: UserProfile = {
   secondaryGoals: [],
   showcasedBadgeIds: [],
   onboardingCompleted: false,
+  calibratedStepLengthCm: null,
+  friendCode: null,
 };
 
 export const defaultProgress: ProgressState = {
@@ -209,11 +242,15 @@ export const defaultProgress: ProgressState = {
   currentStreak: 0,
   longestStreak: 0,
   lastActiveDate: null,
+  freezeTokens: 0,
+  activeDays: 0,
   exerciseProgress: {},
   quests: {},
   sessions: [],
   badges: {},
+  stepLogs: {},
   xpEventIds: [],
+  xpEventAmounts: {},
 };
 
 /* ------------------------------------------------------------------ */
@@ -714,6 +751,8 @@ export interface DailyQuest {
   icon: 'flame' | 'target' | 'star';
   /** The exercise a stretch quest refers to, when applicable. */
   exerciseId?: string;
+  /** Whether the quest is driven by hardware-verified steps. */
+  kind: 'steps' | 'exercise';
 }
 
 const STEP_TARGETS = [5000, 6500, 8000, 10000];
@@ -747,6 +786,7 @@ export function getDailyQuests(
       unit: 'steps',
       xpReward: stepXp,
       icon: 'flame',
+      kind: 'steps',
     },
   ];
 
@@ -761,6 +801,7 @@ export function getDailyQuests(
       xpReward: 60,
       icon: 'target',
       exerciseId: stretchExercise.exercise_id,
+      kind: 'exercise',
     });
   } else {
     quests.push({
@@ -771,6 +812,7 @@ export function getDailyQuests(
       unit: 'sets',
       xpReward: 60,
       icon: 'target',
+      kind: 'exercise',
     });
   }
 
@@ -811,6 +853,7 @@ export function grantXp(
       ...progress,
       totalXp: progress.totalXp + amount,
       xpEventIds: [...progress.xpEventIds, eventId],
+      xpEventAmounts: { ...progress.xpEventAmounts, [eventId]: amount },
     },
     granted: amount,
   };
@@ -923,21 +966,11 @@ export function recordSession(
     }
   }
 
-  // Streak bookkeeping.
-  const last = next.lastActiveDate;
-  let currentStreak = next.currentStreak;
-  if (last !== date) {
-    const diff = last ? dayDifference(date, last) : Number.POSITIVE_INFINITY;
-    if (diff === 1) currentStreak = next.currentStreak + 1;
-    else if (diff > 1) currentStreak = 1;
-    else currentStreak = Math.max(1, next.currentStreak);
-  }
+  // Streak bookkeeping (with streak-freeze protection).
+  next = applyStreakUpdate(next, date);
 
   next = {
     ...next,
-    currentStreak,
-    longestStreak: Math.max(next.longestStreak, currentStreak),
-    lastActiveDate: date,
     sessions: [
       ...next.sessions,
       { date, exerciseIds: entries.map((entry) => entry.exerciseId), xpEarned, completed: true },
@@ -945,6 +978,157 @@ export function recordSession(
   };
 
   return { progress: next, xpEarned, masteredExerciseIds, unlockedBadgeIds };
+}
+
+/* ------------------------------------------------------------------ */
+/* Streak freezes                                                      */
+/* ------------------------------------------------------------------ */
+
+/** The maximum number of streak-freeze tokens an athlete can hold. */
+export const MAX_FREEZE_TOKENS = 2;
+
+/** A freeze token is awarded for every 7 active days. */
+export const FREEZE_TOKEN_INTERVAL = 7;
+
+/**
+ * Updates the streak for a given activity date.
+ *
+ * - Consecutive day → the streak grows.
+ * - Exactly one missed calendar day → one streak-freeze token is consumed
+ *   automatically so a planned rest day does not break the streak.
+ * - Two or more missed days → the streak restarts.
+ * - Every 7 active days the athlete earns a new freeze token (capped at 2).
+ */
+export function applyStreakUpdate(progress: ProgressState, date: string): ProgressState {
+  const last = progress.lastActiveDate;
+  if (last === date) return progress;
+
+  const diff = last ? dayDifference(date, last) : Number.POSITIVE_INFINITY;
+
+  let currentStreak = progress.currentStreak;
+  let freezeTokens = progress.freezeTokens;
+  let activeDays = progress.activeDays;
+
+  if (diff === 1) {
+    currentStreak = progress.currentStreak + 1;
+    activeDays = progress.activeDays + 1;
+  } else if (diff === 2 && freezeTokens > 0) {
+    // A single missed day is covered by a freeze: the streak survives.
+    freezeTokens = freezeTokens - 1;
+    activeDays = progress.activeDays + 1;
+  } else {
+    currentStreak = 1;
+    activeDays = progress.activeDays + 1;
+  }
+
+  // Award a freeze token for every 7 active days, capped at 2.
+  if (activeDays > 0 && activeDays % FREEZE_TOKEN_INTERVAL === 0) {
+    freezeTokens = Math.min(MAX_FREEZE_TOKENS, freezeTokens + 1);
+  }
+
+  return {
+    ...progress,
+    currentStreak,
+    longestStreak: Math.max(progress.longestStreak, currentStreak),
+    freezeTokens,
+    activeDays,
+    lastActiveDate: date,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Step tracking & the verified step quest                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Records a day's step activity.
+ *
+ * Only hardware-verified steps can advance the quest, and only up to the
+ * daily XP cap. Extra steps are still shown but earn nothing.
+ */
+export function recordStepActivity(
+  progress: ProgressState,
+  input: {
+    date: string;
+    steps: number;
+    distanceKm: number;
+    source: StepSource;
+    flagged: boolean;
+  }
+): ProgressState {
+  const credited = creditedSteps(input.steps);
+  const existing = progress.stepLogs[input.date];
+
+  const log: DailyStepLog = {
+    date: input.date,
+    steps: Math.max(0, Math.floor(input.steps)),
+    creditedSteps: credited,
+    distanceKm: input.distanceKm,
+    source: input.source,
+    flagged: input.flagged || existing?.flagged === true,
+    claimed: existing?.claimed ?? false,
+  };
+
+  return {
+    ...progress,
+    stepLogs: { ...progress.stepLogs, [input.date]: log },
+  };
+}
+
+/**
+ * The number of verified steps available for the step quest on a date.
+ *
+ * Steps from an unavailable source never count, and the credit is capped.
+ */
+export function getCreditedSteps(progress: ProgressState, date: string): number {
+  const log = progress.stepLogs[date];
+  if (!log) return 0;
+  if (log.source !== 'hardware_pedometer') return 0;
+  return creditedSteps(log.creditedSteps);
+}
+
+/**
+ * Claims the step quest's XP exactly once.
+ *
+ * The XP event id is deterministic, so a retry (or a double tap) can never
+ * double-count.
+ */
+export function claimStepQuestXp(
+  progress: ProgressState,
+  quest: DailyQuest,
+  date: string
+): { progress: ProgressState; xpEarned: number; claimed: boolean } {
+  if (quest.kind !== 'steps') return { progress, xpEarned: 0, claimed: false };
+
+  const log = progress.stepLogs[date];
+  if (!log || log.claimed) return { progress, xpEarned: 0, claimed: false };
+
+  const credited = getCreditedSteps(progress, date);
+  if (credited < quest.target) return { progress, xpEarned: 0, claimed: false };
+
+  const eventId = `quest:steps:${date}`;
+  const awarded = grantXp(progress, quest.xpReward, eventId);
+
+  return {
+    progress: {
+      ...awarded.progress,
+      stepLogs: {
+        ...awarded.progress.stepLogs,
+        [date]: { ...awarded.progress.stepLogs[date], claimed: true },
+      },
+      quests: {
+        ...awarded.progress.quests,
+        [quest.questId]: {
+          questId: quest.questId,
+          completed: true,
+          progress: quest.target,
+          target: quest.target,
+        },
+      },
+    },
+    xpEarned: awarded.granted,
+    claimed: awarded.granted > 0,
+  };
 }
 
 /* ------------------------------------------------------------------ */

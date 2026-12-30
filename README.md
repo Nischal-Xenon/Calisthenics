@@ -16,6 +16,12 @@ Everything the app decides — workout assignment, prerequisite pathing, XP, lev
 - **Collectible badges** — every exercise has a deterministic SVG medal stamped with its F → S rank; mastering it unlocks the badge, and up to six can be pinned to the profile showcase.
 - **Profile & trophy case** — level, overall F → S player rank, showcase shelf, earned and locked medals, aim, equipment, limitations, PAR-Q+ status.
 - **Read-only roadmap** — the Tracks tab shows the skill DAG with mastered, active and locked nodes.
+- **Step tracking** — the daily step quest reads the phone's hardware pedometer via `expo-sensors`, converting steps into distance with a height/sex-derived step length that the athlete can calibrate by stride.
+- **Anti-cheat guardrails** — step readings are rejected when they imply an impossible velocity (> 250 steps/min), the same day is never credited twice, and only the first 15,000 steps of the day earn XP.
+- **Leaderboards** — Global, National and Friends scopes over Weekly and All-Time windows, resolved server-side by a privacy-safe SQL function, with a public athlete card showing only handle, country, rank and pinned badges.
+- **Friends** — every athlete gets a shareable `CALI-XXXX` code; requests can be sent, accepted or declined, and accepted friends are the "Friends" leaderboard scope.
+- **Streak freezes** — one missed day can be absorbed with a freeze token; tokens are earned every 7 active days and capped at 2.
+- **Four tabs** — Today, Tracks, Leaderboard and Profile. The exercise library is retained as a read-only form reference but is no longer a visible tab.
 
 ## Getting started
 
@@ -51,6 +57,22 @@ Apply `supabase/schema.sql` in the Supabase SQL editor. It creates:
 
 Plus triggers that create a profile row for every new auth user and keep `updated_at` fresh.
 
+### v4 migration
+
+Apply `supabase/migrations_v4_leaderboards.sql` after the base schema. It is additive and adds:
+
+- `profiles.friend_code` (unique), `profiles.calibrated_step_length_cm`, `profiles.xp_achieved_at`.
+- `friendships` — requester/addressee/status (`pending`, `accepted`, `declined`), readable by participants only.
+- `daily_step_logs` — one row per `(user_id, log_date)`, owner-only access.
+- `get_leaderboard(scope, window, country_code, user_id, limit)` — `SECURITY DEFINER` RPC returning only `user_id`, `display_name`, `country_code`, `score`, `achieved_at`, `showcased_badge_ids`, `rank_position`, ranked by `score DESC, achieved_at ASC, user_id ASC`.
+- `get_public_athlete(user_id)` — the public athlete card fields only.
+
+Neither RPC ever returns email, age, height, weight, sex, PAR-Q+ answers or `under18_mode`.
+
+### Permissions
+
+Step tracking needs motion/activity-recognition permission. `expo-sensors` is registered as a config plugin in `app.json` with `NSMotionUsageDescription` (iOS) and `ACTIVITY_RECOGNITION` / `BODY_SENSORS` (Android). On web, simulators or after a denial, the app falls back to an unavailable provider that explains why no steps are counted.
+
 ## Offline-first sync
 
 Writes land in AsyncStorage immediately and are synced to Supabase in the background (debounced). The app is fully usable with no network.
@@ -67,16 +89,19 @@ bun run build:web   # static web export
 
 ```
 app/                    expo-router screens
-  (tabs)/               Today, Tracks, Profile
+  (tabs)/               Today, Tracks, Leaderboard, Profile (+ hidden library reference)
   auth.tsx              sign-in / sign-up / offline preview
   onboarding.tsx        four-step wizard
   exercise/[id].tsx     logging, completion sheet, badge unlock
 src/
   data/                 bundled exercise dataset + typed accessors
-  lib/                  progress/DAG engine, supabase client, sync, hashing, badges
+  lib/                  progress/DAG engine, supabase client, sync, hashing, badges,
+                        steps engine, leaderboard/friends
   state/AppState.tsx    app state, persistence, background sync
-  components/           shared UI, exercise mannequin, collectible badge
-supabase/schema.sql     tables, RLS policies, triggers
+  components/           shared UI, exercise mannequin, collectible badge,
+                        stride calibration sheet
+supabase/schema.sql     base tables, RLS policies, triggers
+supabase/migrations_v4_leaderboards.sql   friends, step logs, leaderboard RPCs
 ```
 
 ## Safety notes

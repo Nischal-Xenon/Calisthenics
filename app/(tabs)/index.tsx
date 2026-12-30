@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Check,
   Flame,
+  Snowflake,
   Play,
   Repeat,
   ShieldAlert,
@@ -26,11 +27,14 @@ import {
 import { TRACK_LABELS } from '../../src/data/exercises';
 import {
   AssignedExercise,
+  DailyQuest,
   GOALS,
   GoalId,
+  ProgressState,
   getGoal,
   levelFromXp,
 } from '../../src/lib/progress';
+import { formatDistance } from '../../src/lib/steps';
 import { levelToRank, xpLevelToUserRank } from '../../src/lib/ranks';
 import { withAlpha } from '../../src/lib/badges';
 import { useAppState } from '../../src/state/AppState';
@@ -169,9 +173,17 @@ export default function TodayScreen() {
             <Text style={styles.eyebrow}>TODAY'S SESSION</Text>
             <Text style={styles.title}>{goal.label}</Text>
           </View>
-          <View style={styles.streakBadge}>
-            <Flame size={16} color={colors.warn} />
-            <Text style={styles.streakText}>{progress.currentStreak}d</Text>
+          <View style={styles.streakRow}>
+            {progress.freezeTokens > 0 ? (
+              <View style={styles.freezeBadge}>
+                <Snowflake size={14} color={colors.info} />
+                <Text style={styles.freezeText}>{progress.freezeTokens}</Text>
+              </View>
+            ) : null}
+            <View style={styles.streakBadge}>
+              <Flame size={16} color={colors.warn} />
+              <Text style={styles.streakText}>{progress.currentStreak}d</Text>
+            </View>
           </View>
         </View>
 
@@ -323,25 +335,40 @@ export default function TodayScreen() {
         {/* Daily quests */}
         <SectionTitle title="Daily Quests" subtitle="Seeded from your ID and today's date" />
         <View style={styles.questGrid}>
-          {quests.map((quest) => (
-            <Card key={quest.questId} style={styles.questCard}>
-              <View style={styles.questIcon}>
-                {quest.icon === 'flame' ? (
-                  <Flame size={18} color={colors.warn} />
-                ) : quest.icon === 'target' ? (
-                  <Target size={18} color={colors.info} />
-                ) : (
-                  <Check size={18} color={colors.accent} />
-                )}
-              </View>
-              <Text style={styles.questTitle}>{quest.title}</Text>
-              <Text style={styles.questDesc}>{quest.detail}</Text>
-              <View style={styles.questFooter}>
-                <Badge label={`+${quest.xpReward} XP`} tone="accent" small />
-                <Text style={styles.questTarget}>0/{quest.target}</Text>
-              </View>
-            </Card>
-          ))}
+          {quests.map((quest) =>
+            quest.kind === 'steps' ? (
+              <StepQuestCard key={quest.questId} quest={quest} />
+            ) : (
+              <Card key={quest.questId} style={styles.questCard}>
+                <View style={styles.questHeaderRow}>
+                  <View style={styles.questIcon}>
+                    {quest.icon === 'flame' ? (
+                      <Flame size={18} color={colors.warn} />
+                    ) : quest.icon === 'target' ? (
+                      <Target size={18} color={colors.info} />
+                    ) : (
+                      <Check size={18} color={colors.accent} />
+                    )}
+                  </View>
+                  <View style={styles.questHeaderText}>
+                    <Text style={styles.questTitle}>{quest.title}</Text>
+                    <Text style={styles.questDesc}>{quest.detail}</Text>
+                  </View>
+                </View>
+                <ProgressBar
+                  value={Math.min(1, exerciseQuestProgress(quest, progress) / Math.max(1, quest.target))}
+                  tint={colors.info}
+                  height={8}
+                />
+                <View style={styles.questFooter}>
+                  <Badge label={`+${quest.xpReward} XP`} tone="accent" small />
+                  <Text style={styles.questTarget}>
+                    {exerciseQuestProgress(quest, progress)}/{quest.target}
+                  </Text>
+                </View>
+              </Card>
+            )
+          )}
         </View>
 
         <View style={styles.trendingRow}>
@@ -402,6 +429,107 @@ export default function TodayScreen() {
   );
 }
 
+/**
+ * How many sets of the quest's stretch exercise have been logged today.
+ */
+function exerciseQuestProgress(quest: DailyQuest, progress: ProgressState): number {
+  if (!quest.exerciseId) return 0;
+  const entry = progress.exerciseProgress[quest.exerciseId];
+  if (!entry) return 0;
+  return Math.min(quest.target, entry.timesCompleted);
+}
+
+/**
+ * The step quest is driven by hardware-verified steps.
+ *
+ * It shows live progress, the distance covered, and a one-tap XP claim that
+ * is idempotent (the same day can never be claimed twice).
+ */
+function StepQuestCard({ quest }: { quest: DailyQuest }) {
+  const { steps, claimStepQuest, enableStepTracking, profile } = useAppState();
+  const [claimed, setClaimed] = useState(false);
+
+  const credited = steps.creditedSteps;
+  const progress = Math.min(1, credited / Math.max(1, quest.target));
+  const distance = formatDistance(steps.distanceKm, profile.unitPreference);
+  const ready = credited >= quest.target && !steps.claimed && !claimed;
+
+  const handleClaim = () => {
+    const result = claimStepQuest(quest);
+    if (result.claimed) setClaimed(true);
+  };
+
+  return (
+    <Card style={styles.questCard}>
+      <View style={styles.questHeaderRow}>
+        <View style={styles.questIcon}>
+          <Flame size={18} color={colors.warn} />
+        </View>
+        <View style={styles.questHeaderText}>
+          <Text style={styles.questTitle}>{quest.title}</Text>
+          <Text style={styles.questDesc}>{quest.detail}</Text>
+        </View>
+      </View>
+
+      <ProgressBar value={progress} tint={colors.warn} height={10} />
+      <View style={styles.questFooter}>
+        <Text style={styles.questTarget}>
+          {credited.toLocaleString()} / {quest.target.toLocaleString()} steps
+        </Text>
+        <Text style={styles.questDistance}>
+          {distance.value} {distance.unit}
+        </Text>
+      </View>
+
+      {steps.flagged ? (
+        <View style={styles.flagNote}>
+          <ShieldAlert size={13} color={colors.danger} />
+          <Text style={styles.flagText}>
+            An impossible step spike was rejected — those steps were not counted.
+          </Text>
+        </View>
+      ) : null}
+
+      {!steps.permitted ? (
+        <View style={styles.flagNote}>
+          <ShieldAlert size={13} color={colors.warn} />
+          <Text style={styles.flagText}>
+            {steps.available
+              ? 'Step tracking is off — enable it to earn step XP.'
+              : 'No hardware pedometer available here. Step XP is disabled.'}
+          </Text>
+        </View>
+      ) : null}
+
+      {credited > 15000 ? (
+        <Text style={styles.capNote}>
+          {credited.toLocaleString()} steps — only the first 15,000 earn XP.
+        </Text>
+      ) : null}
+
+      <PrimaryButton
+        label={
+          steps.claimed || claimed
+            ? 'Step XP claimed'
+            : ready
+              ? `Claim +${quest.xpReward} XP`
+              : 'Enable step tracking'
+        }
+        tone={ready ? 'accent' : 'ghost'}
+        onPress={ready ? handleClaim : () => void enableStepTracking()}
+        disabled={steps.claimed || claimed}
+        icon={
+          steps.claimed || claimed ? (
+            <Check size={16} color={colors.text} />
+          ) : (
+            <Flame size={16} color={ready ? '#052E16' : colors.text} />
+          )
+        }
+      />
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
@@ -430,6 +558,27 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: '800',
     marginTop: 2,
+  },
+  streakRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  freezeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.infoDim,
+    borderColor: colors.info,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  freezeText: {
+    color: colors.info,
+    fontWeight: '800',
+    fontSize: 13,
   },
   streakBadge: {
     flexDirection: 'row',
@@ -673,6 +822,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  questHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
+  },
+  questHeaderText: {
+    flex: 1,
+  },
+  questDistance: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  flagNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+  },
+  flagText: {
+    color: colors.textMuted,
+    fontSize: 11,
+    flex: 1,
+    lineHeight: 16,
+  },
+  capNote: {
+    color: colors.textFaint,
+    fontSize: 11,
   },
   questTarget: {
     color: colors.textFaint,

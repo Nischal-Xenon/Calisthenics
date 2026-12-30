@@ -20,29 +20,64 @@ import {
   SetLog,
   UserProfile,
   advanceToNextLevel,
+  claimStepQuestXp,
   createExerciseProgress,
   defaultProgress,
   emptyProfile,
   getAssignedSession,
+  getCreditedSteps,
   getDailyQuests,
   getSwapTarget,
   increaseTarget,
   localDateKey,
   recordSession,
+  recordStepActivity,
   todayKey,
 } from '../lib/progress';
 import { StorageKeys, localStore, readJson, writeJson } from '../lib/storage';
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
+import { generateFriendCode } from '../lib/leaderboard';
 import {
   fetchRemoteState,
   setBadgeShowcased,
   syncBadges,
+  syncDailySteps,
   syncExerciseProgress,
   syncProfile,
   syncXpEvents,
 } from '../lib/sync';
+import {
+  StepProvider,
+  StepReading,
+  StepSource,
+  accumulateReading,
+  createPedometerProvider,
+  effectiveStepLengthCm,
+  emptyAccumulator,
+  stepsToDistanceKm,
+} from '../lib/steps';
 
 export type AuthMode = 'loading' | 'signed-out' | 'signed-in';
+
+/** Live step activity for the athlete's current local day. */
+export interface StepTrackingState {
+  /** Raw steps observed today (may exceed the XP cap). */
+  steps: number;
+  /** Steps that qualify for XP (capped at 15,000/day). */
+  creditedSteps: number;
+  /** Distance travelled today. */
+  distanceKm: number;
+  /** Where the steps came from. */
+  source: StepSource;
+  /** True when an impossible velocity spike was rejected. */
+  flagged: boolean;
+  /** True when the OS granted pedometer access. */
+  permitted: boolean;
+  /** True when a hardware pedometer is actually reachable. */
+  available: boolean;
+  /** True when the day has been logged. */
+  claimed: boolean;
+}
 
 export interface AppStateValue {
   hydrated: boolean;
@@ -61,6 +96,15 @@ export interface AppStateValue {
   assigned: AssignedSession;
   quests: DailyQuest[];
   todayKey: string;
+
+  /** Live step activity for today. */
+  steps: StepTrackingState;
+  /** Requests pedometer permission and starts tracking. */
+  enableStepTracking: () => Promise<void>;
+  /** Claims the daily step quest XP (idempotent). */
+  claimStepQuest: (quest: DailyQuest) => { xpEarned: number; claimed: boolean };
+  /** Saves a calibrated step length (cm) to the profile. */
+  setCalibratedStepLength: (cm: number | null) => void;
 
   updateProfile: (patch: Partial<UserProfile>) => void;
   togglePainTag: (tag: ContraindicationTag) => void;
@@ -98,7 +142,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile>(emptyProfile);
   const [progress, setProgress] = useState<ProgressState>(defaultProgress);
 
+  // Step tracking -----------------------------------------------------
+  const stepProviderRef = useRef<StepProvider>(createPedometerProvider());
+  const accumulatorRef = useRef(emptyAccumulator());
+  const lastReadingRef = useRef<StepReading | null>(null);
+  const [stepSource, setStepSource] = useState<StepSource>('manual_unavailable');
+  const [stepPermitted, setStepPermitted] = useState(false);
+  const [stepAvailable, setStepAvailable] = useState(false);
+
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The total XP last pushed to the server, so `xp_achieved_at` only moves on real gains. */
+  const lastSyncedXpRef = useRef<number | null>(null);
   const profileRef = useRef<UserProfile>(emptyProfile);
 
   useEffect(() => {
@@ -121,7 +175,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
       if (cancelled) return;
 
-      setProfile({ ...emptyProfile, ...storedProfile });
+      const mergedProfile: UserProfile = { ...emptyProfile, ...storedProfile };
+      // A friend code is generated locally so the athlete always has a
+      // shareable handle, even offline. The server enforces uniqueness.
+      if (!mergedProfile.friendCode) {
+        mergedProfile.friendCode = generateFriendCode();
+      }
+      setProfile(mergedProfile);
       setProgress({ ...defaultProgress, ...storedProgress });
       setLocalPreview(previewFlag === true);
 
@@ -214,32 +274,54 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   /* Background sync to Supabase                                      */
   /* -------------------------------------------------------------- */
 
+  const activeDateKey = useMemo(
+    () => todayKey(profile.timezone),
+    [profile.timezone]
+  );
+
+
   useEffect(() => {
     if (!hydrated || !userId) return;
 
     if (syncTimer.current) clearTimeout(syncTimer.current);
     syncTimer.current = setTimeout(() => {
       void (async () => {
-        await syncProfile(userId, profile, progress.totalXp);
+        await syncProfile(
+          userId,
+          profile,
+          progress.totalXp,
+          {
+            currentStreak: progress.currentStreak,
+            freezeTokens: progress.freezeTokens,
+          },
+          { xpChanged: lastSyncedXpRef.current !== progress.totalXp }
+        );
+        lastSyncedXpRef.current = progress.totalXp;
         await syncExerciseProgress(userId, progress);
         await syncBadges(userId, progress);
         await syncXpEvents(userId, progress);
+
+        const log = progress.stepLogs[activeDateKey];
+        if (log) {
+          await syncDailySteps(userId, {
+            date: log.date,
+            steps: log.steps,
+            distanceKm: log.distanceKm,
+            source: log.source,
+            flagged: log.flagged,
+          });
+        }
       })();
     }, 1200);
 
     return () => {
       if (syncTimer.current) clearTimeout(syncTimer.current);
     };
-  }, [hydrated, userId, profile, progress]);
+  }, [hydrated, userId, profile, progress, activeDateKey]);
 
   /* -------------------------------------------------------------- */
   /* Derived values                                                   */
   /* -------------------------------------------------------------- */
-
-  const activeDateKey = useMemo(
-    () => todayKey(profile.timezone),
-    [profile.timezone]
-  );
 
   const assigned = useMemo(
     () => getAssignedSession(profile, progress, activeDateKey),
@@ -438,6 +520,128 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  /* -------------------------------------------------------------- */
+  /* Steps                                                           */
+  /* -------------------------------------------------------------- */
+
+  const stepLengthCm = useMemo(
+    () =>
+      effectiveStepLengthCm({
+        heightCm: profile.heightCm,
+        sex:
+          profile.sex === 'male' || profile.sex === 'female'
+            ? profile.sex
+            : profile.sex === null
+              ? null
+              : 'neutral',
+        calibratedStepLengthCm: profile.calibratedStepLengthCm,
+      }),
+    [profile.heightCm, profile.sex, profile.calibratedStepLengthCm]
+  );
+
+  const todayLog = progress.stepLogs[activeDateKey];
+
+  const steps = useMemo<StepTrackingState>(() => {
+    const logged = todayLog?.steps ?? 0;
+    return {
+      steps: logged,
+      creditedSteps: getCreditedSteps(progress, activeDateKey),
+      distanceKm: todayLog?.distanceKm ?? stepsToDistanceKm(logged, stepLengthCm),
+      source: todayLog?.source ?? stepSource,
+      flagged: todayLog?.flagged ?? false,
+      permitted: stepPermitted,
+      available: stepAvailable,
+      claimed: todayLog?.claimed ?? false,
+    };
+  }, [progress, activeDateKey, todayLog, stepLengthCm, stepSource, stepPermitted, stepAvailable]);
+
+  const pushStepReading = useCallback(
+    (reading: StepReading, source: StepSource) => {
+      const { accumulator, reading: lastReading } = accumulateReading(
+        accumulatorRef.current,
+        lastReadingRef.current,
+        reading
+      );
+      accumulatorRef.current = accumulator;
+      lastReadingRef.current = lastReading;
+
+      const distanceKm = stepsToDistanceKm(accumulator.steps, stepLengthCm);
+      const dateKey = activeDateKey;
+
+      setProgress((current) =>
+        recordStepActivity(current, {
+          date: dateKey,
+          steps: accumulator.steps,
+          distanceKm,
+          source,
+          flagged: accumulator.flagged,
+        })
+      );
+    },
+    [activeDateKey, stepLengthCm]
+  );
+
+  const enableStepTracking = useCallback(async () => {
+    const provider = stepProviderRef.current;
+
+    const available = await provider.isAvailable();
+    setStepAvailable(available);
+    if (!available) {
+      setStepSource('manual_unavailable');
+      setStepPermitted(false);
+      return;
+    }
+
+    const permitted = await provider.requestPermission();
+    setStepPermitted(permitted);
+    setStepSource(permitted ? provider.source : 'manual_unavailable');
+
+    if (!permitted) return;
+
+    try {
+      const start = new Date(`${activeDateKey}T00:00:00`);
+      const baseline = await provider.getStepCountAsync(start);
+      if (baseline > 0) {
+        accumulatorRef.current = {
+          ...accumulatorRef.current,
+          steps: baseline,
+          creditedSteps: Math.min(baseline, 15000),
+        };
+        lastReadingRef.current = { steps: baseline, timestamp: Date.now() };
+        pushStepReading({ steps: baseline, timestamp: Date.now() }, provider.source);
+      }
+    } catch {
+      // A missing baseline is not fatal — live readings will fill it in.
+    }
+
+    await provider.start((reading) => {
+      pushStepReading(reading, provider.source);
+    });
+  }, [activeDateKey, pushStepReading]);
+
+  // Start step tracking as soon as the app is ready. On web, in the
+  // simulator, or when permission is denied this degrades gracefully to the
+  // `manual_unavailable` provider — no steps, no XP.
+  useEffect(() => {
+    if (!hydrated) return;
+    void enableStepTracking();
+  }, [hydrated, enableStepTracking]);
+
+  const claimStepQuest = useCallback(
+    (quest: DailyQuest) => {
+      const result = claimStepQuestXp(progress, quest, activeDateKey);
+      if (result.progress !== progress) {
+        setProgress(result.progress);
+      }
+      return { xpEarned: result.xpEarned, claimed: result.claimed };
+    },
+    [progress, activeDateKey]
+  );
+
+  const setCalibratedStepLength = useCallback((cm: number | null) => {
+    setProfile((current) => ({ ...current, calibratedStepLengthCm: cm }));
+  }, []);
+
   const value = useMemo<AppStateValue>(
     () => ({
       hydrated,
@@ -452,6 +656,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       assigned,
       quests,
       todayKey: activeDateKey,
+      steps,
+      enableStepTracking,
+      claimStepQuest,
+      setCalibratedStepLength,
       updateProfile,
       togglePainTag,
       setActiveGoal,

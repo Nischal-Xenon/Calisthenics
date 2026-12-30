@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Dumbbell, LayoutGrid, User } from 'lucide-react-native';
+import { Dumbbell, LayoutGrid, Trophy, User } from 'lucide-react-native';
 
 import { colors } from '../../src/theme';
 
@@ -33,12 +33,22 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="leaderboard"
+        options={{
+          title: 'Leaderboard',
+          tabBarIcon: ({ color, size }) => <Trophy color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
         name="profile"
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, size }) => <User color={color} size={size} />,
         }}
       />
+      {/* The exercise library stays reachable as a read-only form reference
+          from Profile, but it is never a visible tab. */}
+      <Tabs.Screen name="library" options={{ href: null }} />
     </Tabs>
   );
 }

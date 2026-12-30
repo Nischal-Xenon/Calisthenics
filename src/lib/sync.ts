@@ -47,6 +47,8 @@ function toProfileRow(profile: UserProfile, userId: string) {
     session_duration_minutes: profile.sessionDurationMinutes,
     showcased_badge_ids: profile.showcasedBadgeIds,
     onboarding_completed: profile.onboardingCompleted,
+    calibrated_step_length_cm: profile.calibratedStepLengthCm,
+    friend_code: profile.friendCode,
     updated_at: new Date().toISOString(),
   };
 }
@@ -54,14 +56,71 @@ function toProfileRow(profile: UserProfile, userId: string) {
 export async function syncProfile(
   userId: string,
   profile: UserProfile,
-  totalXp: number
+  totalXp: number,
+  streak?: { currentStreak: number; freezeTokens: number },
+  options?: { xpChanged?: boolean }
 ): Promise<SyncResult> {
   const supabase = getSupabase();
   if (!supabase) return { ok: false, error: 'supabase-not-configured' };
 
-  const { error } = await supabase
-    .from('profiles')
-    .upsert({ ...toProfileRow(profile, userId), total_xp: totalXp }, { onConflict: 'id' });
+  const row = {
+    ...toProfileRow(profile, userId),
+    total_xp: totalXp,
+    ...(streak
+      ? {
+          streak_count: streak.currentStreak,
+          streak_freezes: streak.freezeTokens,
+        }
+      : {}),
+    // Leaderboard tie-breaker: the moment the athlete last gained XP.
+    // Only written when XP actually changed, so an unrelated profile edit
+    // never rewrites the achievement timestamp.
+    ...(options?.xpChanged ? { xp_achieved_at: new Date().toISOString() } : {}),
+  };
+
+  const { error } = await supabase.from('profiles').upsert(row, { onConflict: 'id' });
+
+  if (error) {
+    // A locally generated friend code can collide with an existing one.
+    // Retry without it — the server-side code is then used instead.
+    if (error.code === '23505') {
+      const { friend_code: _ignored, ...withoutCode } = row;
+      const retry = await supabase
+        .from('profiles')
+        .upsert(withoutCode, { onConflict: 'id' });
+      return retry.error ? { ok: false, error: retry.error.message } : { ok: true };
+    }
+    return { ok: false, error: error.message };
+  }
+
+  return { ok: true };
+}
+
+/** Pushes the athlete's daily step log for a calendar day. */
+export async function syncDailySteps(
+  userId: string,
+  log: {
+    date: string;
+    steps: number;
+    distanceKm: number;
+    source: string;
+    flagged: boolean;
+  }
+): Promise<SyncResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, error: 'supabase-not-configured' };
+
+  const { error } = await supabase.from('daily_step_logs').upsert(
+    {
+      user_id: userId,
+      log_date: log.date,
+      steps: log.steps,
+      distance_km: log.distanceKm,
+      source: log.source,
+      flagged: log.flagged,
+    },
+    { onConflict: 'user_id,log_date' }
+  );
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
@@ -138,6 +197,7 @@ export async function syncXpEvents(
   const rows = progress.xpEventIds.map((eventId) => ({
     user_id: userId,
     event_id: eventId,
+    amount: progress.xpEventAmounts?.[eventId] ?? 0,
     created_at: new Date().toISOString(),
   }));
 
@@ -187,6 +247,8 @@ export async function fetchRemoteState(
       sessionDurationMinutes: data.session_duration_minutes ?? undefined,
       showcasedBadgeIds: data.showcased_badge_ids ?? undefined,
       onboardingCompleted: data.onboarding_completed ?? undefined,
+      calibratedStepLengthCm: data.calibrated_step_length_cm ?? undefined,
+      friendCode: data.friend_code ?? undefined,
     },
   };
 }
