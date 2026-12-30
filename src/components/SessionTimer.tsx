@@ -1,0 +1,243 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { colors, radius, spacing } from '../theme';
+
+/* ------------------------------------------------------------------ */
+/* Hooks                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface Countdown {
+  /** Seconds left on the clock. */
+  remaining: number;
+  /** True while the clock is ticking. */
+  running: boolean;
+  /** Starts (or resumes) the countdown. */
+  start: () => void;
+  /** Pauses the countdown, keeping the remaining time. */
+  pause: () => void;
+  /** Stops and rewinds to the original duration. */
+  reset: () => void;
+  /** Adds (or removes) seconds — used by the rest timer's ±15s buttons. */
+  adjust: (deltaSeconds: number) => void;
+  /** Sets the duration without starting the clock. */
+  setDuration: (seconds: number) => void;
+}
+
+/**
+ * A pause/resume countdown timer.
+ *
+ * The clock is driven by wall-clock timestamps rather than by counting
+ * intervals, so it stays accurate even when the app is briefly backgrounded.
+ */
+export function useCountdown(
+  totalSeconds: number,
+  onComplete?: () => void
+): Countdown {
+  const [remaining, setRemaining] = useState(Math.max(0, totalSeconds));
+  const [running, setRunning] = useState(false);
+  const deadlineRef = useRef<number | null>(null);
+  const completeRef = useRef<(() => void) | undefined>(onComplete);
+  const durationRef = useRef(totalSeconds);
+
+  completeRef.current = onComplete;
+
+  useEffect(() => {
+    durationRef.current = totalSeconds;
+    setRemaining(Math.max(0, totalSeconds));
+  }, [totalSeconds]);
+
+  useEffect(() => {
+    if (!running) return;
+
+    const tick = () => {
+      const deadline = deadlineRef.current;
+      if (deadline === null) return;
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemaining(left);
+      if (left <= 0) {
+        deadlineRef.current = null;
+        setRunning(false);
+        completeRef.current?.();
+      }
+    };
+
+    tick();
+    const interval = setInterval(tick, 250);
+    return () => clearInterval(interval);
+  }, [running]);
+
+  const start = useCallback(() => {
+    setRemaining((current) => {
+      const seconds = current > 0 ? current : durationRef.current;
+      deadlineRef.current = Date.now() + seconds * 1000;
+      return seconds;
+    });
+    setRunning(true);
+  }, []);
+
+  const pause = useCallback(() => {
+    deadlineRef.current = null;
+    setRunning(false);
+  }, []);
+
+  const reset = useCallback(() => {
+    deadlineRef.current = null;
+    setRunning(false);
+    setRemaining(durationRef.current);
+  }, []);
+
+  const adjust = useCallback((deltaSeconds: number) => {
+    setRemaining((current) => {
+      const next = Math.max(0, current + deltaSeconds);
+      if (running && deadlineRef.current !== null) {
+        deadlineRef.current = Date.now() + next * 1000;
+      }
+      return next;
+    });
+  }, [running]);
+
+  const setDuration = useCallback((seconds: number) => {
+    durationRef.current = Math.max(0, seconds);
+    deadlineRef.current = null;
+    setRunning(false);
+    setRemaining(Math.max(0, seconds));
+  }, []);
+
+  return { remaining, running, start, pause, reset, adjust, setDuration };
+}
+
+export interface Stopwatch {
+  /** Seconds elapsed since the watch was started. */
+  elapsed: number;
+  running: boolean;
+  start: () => void;
+  pause: () => void;
+  reset: () => void;
+}
+
+/**
+ * An elapsed-time stopwatch, used to time a rep-based set.
+ */
+export function useStopwatch(): Stopwatch {
+  const [elapsed, setElapsed] = useState(0);
+  const [running, setRunning] = useState(false);
+  const startedAtRef = useRef<number | null>(null);
+  const baseRef = useRef(0);
+
+  useEffect(() => {
+    if (!running) return;
+    const tick = () => {
+      const startedAt = startedAtRef.current;
+      if (startedAt === null) return;
+      setElapsed(baseRef.current + Math.floor((Date.now() - startedAt) / 1000));
+    };
+    tick();
+    const interval = setInterval(tick, 250);
+    return () => clearInterval(interval);
+  }, [running]);
+
+  const start = useCallback(() => {
+    if (startedAtRef.current !== null) return;
+    startedAtRef.current = Date.now();
+    setRunning(true);
+  }, []);
+
+  const pause = useCallback(() => {
+    if (startedAtRef.current === null) return;
+    baseRef.current = baseRef.current + Math.floor((Date.now() - startedAtRef.current) / 1000);
+    startedAtRef.current = null;
+    setRunning(false);
+    setElapsed(baseRef.current);
+  }, []);
+
+  const reset = useCallback(() => {
+    startedAtRef.current = null;
+    baseRef.current = 0;
+    setRunning(false);
+    setElapsed(0);
+  }, []);
+
+  return { elapsed, running, start, pause, reset };
+}
+
+/* ------------------------------------------------------------------ */
+/* Presentation                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Formats seconds as `m:ss` (or `ss` under a minute). */
+export function formatClock(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  if (minutes === 0) return String(remainder).padStart(2, '0');
+  return `${minutes}:${String(remainder).padStart(2, '0')}`;
+}
+
+export interface BigTimerProps {
+  seconds: number;
+  label?: string;
+  tint?: string;
+  /** Renders the timer in a large, high-contrast style. */
+  large?: boolean;
+  /** Shows a subtle pulsing ring (used for holds and rest). */
+  pulsing?: boolean;
+}
+
+/**
+ * The large, high-contrast timer readout used across the session player.
+ */
+export function BigTimer({
+  seconds,
+  label,
+  tint = colors.accent,
+  large = true,
+  pulsing = false,
+}: BigTimerProps) {
+  return (
+    <View style={[styles.timerWrap, pulsing && styles.timerPulsing]}>
+      {label ? <Text style={styles.timerLabel}>{label}</Text> : null}
+      <Text
+        style={[
+          large ? styles.timerLarge : styles.timerSmall,
+          { color: tint },
+        ]}
+      >
+        {formatClock(seconds)}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  timerWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.cardAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 2,
+    minWidth: 160,
+  },
+  timerPulsing: {
+    borderColor: colors.accent,
+  },
+  timerLabel: {
+    color: colors.textFaint,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  timerLarge: {
+    fontSize: 64,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  timerSmall: {
+    fontSize: 28,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+});

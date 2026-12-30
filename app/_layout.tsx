@@ -61,6 +61,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="auth" options={{ animation: 'fade' }} />
           <Stack.Screen name="onboarding" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="session" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen
             name="exercise/[id]"
             options={{ presentation: 'modal', animation: 'slide_from_bottom' }}

@@ -1,0 +1,1732 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  AlertTriangle,
+  Award,
+  ChevronRight,
+  Flame,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Timer as TimerIcon,
+  Trophy,
+  X,
+} from 'lucide-react-native';
+
+import { ExerciseBadge } from '../src/components/ExerciseBadge';
+import { ExerciseMannequin } from '../src/components/ExerciseMannequin';
+import { PhaseProgressBar } from '../src/components/PhaseProgressBar';
+import { BigTimer, useCountdown, useStopwatch } from '../src/components/SessionTimer';
+import { Card, EmptyState, PrimaryButton, SectionTitle } from '../src/components/ui';
+import { COOLDOWN_ROUTINES, formatDuration } from '../src/data/cooldown';
+import { Exercise, getExerciseById } from '../src/data/exercises';
+import { getBadgeDefinition } from '../src/lib/badges';
+import { levelToRank } from '../src/lib/ranks';
+import {
+  ActiveSession,
+  LoggedSet,
+  buildCommitEntries,
+  buildSessionPlan,
+  computeTotals,
+  createActiveSession,
+  readActiveSession,
+} from '../src/lib/session';
+import { useAppState } from '../src/state/AppState';
+import { colors, radius, spacing } from '../src/theme';
+
+/* ------------------------------------------------------------------ */
+/* Haptics (optional — never a requirement)                            */
+/* ------------------------------------------------------------------ */
+
+function pulse(): void {
+  if (Platform.OS === 'web') return;
+  void (async () => {
+    try {
+      const Haptics = await import('expo-haptics');
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch {
+      // Haptics are a nicety; the session must work without them.
+    }
+  })();
+}
+
+/* ------------------------------------------------------------------ */
+/* Screen                                                              */
+/* ------------------------------------------------------------------ */
+
+type Stage = 'set' | 'rest';
+
+interface CommitResult {
+  xpEarned: number;
+  masteredExerciseIds: string[];
+  unlockedBadgeIds: string[];
+}
+
+export default function SessionScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const {
+    hydrated,
+    profile,
+    progress,
+    todayKey,
+    activeSession,
+    setActiveSession,
+    commitSessionLogs,
+    applyCompletionChoice,
+    toggleShowcase,
+  } = useAppState();
+
+  const [booted, setBooted] = useState(false);
+  const [repsDraft, setRepsDraft] = useState('');
+  const [repsModalOpen, setRepsModalOpen] = useState(false);
+  const [mistakeModalOpen, setMistakeModalOpen] = useState(false);
+  const [activeMistakeId, setActiveMistakeId] = useState<string | null>(null);
+  const [stage, setStage] = useState<Stage>('set');
+  const [running, setRunning] = useState(false);
+  const [restDone, setRestDone] = useState(false);
+  const [summary, setSummary] = useState<CommitResult | null>(null);
+
+  const sessionRef = useRef<ActiveSession | null>(null);
+  sessionRef.current = activeSession;
+
+  /* ---------------------------------------------------------------- */
+  /* Boot: restore an interrupted session, or start a fresh one        */
+  /* ---------------------------------------------------------------- */
+
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+
+    void (async () => {
+      const stored = await readActiveSession();
+      if (cancelled) return;
+
+      if (stored && stored.date === todayKey) {
+        sessionRef.current = stored;
+        setActiveSession(stored);
+      } else {
+        const plan = buildSessionPlan(profile, progress, todayKey);
+        const created = createActiveSession(plan);
+        sessionRef.current = created;
+        setActiveSession(created);
+      }
+      setBooted(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // Boot runs once, when the app state has hydrated.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated]);
+
+  const session = activeSession;
+  const plan = session?.plan ?? null;
+
+  const warmupEntry = plan?.warmup[session?.warmupIndex ?? 0] ?? null;
+  const mainEntry = plan?.main[session?.exerciseIndex ?? 0] ?? null;
+  const cooldownRoutine = COOLDOWN_ROUTINES[session?.cooldownIndex ?? 0] ?? null;
+
+  const mainExercise: Exercise | null = mainEntry
+    ? (getExerciseById(mainEntry.exerciseId) ?? null)
+    : null;
+  const warmupExercise: Exercise | null = warmupEntry
+    ? (getExerciseById(warmupEntry.exerciseId) ?? null)
+    : null;
+
+  const setNumber = (session?.setIndex ?? 0) + 1;
+  const totalSets = mainEntry?.targetSets ?? 0;
+
+  /* ---------------------------------------------------------------- */
+  /* Session mutations                                                 */
+  /* ---------------------------------------------------------------- */
+
+  const persist = useCallback(
+    (next: ActiveSession) => {
+      sessionRef.current = next;
+      setActiveSession(next);
+    },
+    [setActiveSession]
+  );
+
+  const finishWarmup = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) return;
+    const nextIndex = current.warmupIndex + 1;
+    persist({
+      ...current,
+      warmupIndex: nextIndex,
+      phase: nextIndex >= current.plan.warmup.length ? 'main' : 'warmup',
+      updatedAt: new Date().toISOString(),
+    });
+  }, [persist]);
+
+  const logWarmupReps = useCallback(
+    (reps: number) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      const entry = current.plan.warmup[current.warmupIndex];
+      if (!entry) return;
+      const loggedSets: LoggedSet[] = [
+        ...current.loggedSets,
+        {
+          exerciseId: entry.exerciseId,
+          kind: 'warmup',
+          setNumber: 1,
+          reps,
+          holdSeconds: null,
+          elapsedSeconds: 0,
+          loggedAt: new Date().toISOString(),
+        },
+      ];
+      const nextIndex = current.warmupIndex + 1;
+      persist({
+        ...current,
+        loggedSets,
+        warmupIndex: nextIndex,
+        phase: nextIndex >= current.plan.warmup.length ? 'main' : 'warmup',
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [persist]
+  );
+
+  const advanceCooldown = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) return;
+    const nextIndex = current.cooldownIndex + 1;
+    if (nextIndex >= COOLDOWN_ROUTINES.length) {
+      persist({ ...current, phase: 'summary', updatedAt: new Date().toISOString() });
+      return;
+    }
+    persist({
+      ...current,
+      cooldownIndex: nextIndex,
+      updatedAt: new Date().toISOString(),
+    });
+  }, [persist]);
+
+  /* ---------------------------------------------------------------- */
+  /* Timers                                                            */
+  /* ---------------------------------------------------------------- */
+
+  const holdSeconds = mainEntry?.targetHoldSeconds ?? 30;
+  const restSeconds = mainEntry?.restSeconds ?? 60;
+
+  const stopwatch = useStopwatch();
+
+  const logSet = useCallback(
+    (set: LoggedSet) => {
+      const current = sessionRef.current;
+      if (!current) return;
+
+      const entry = current.plan.main[current.exerciseIndex];
+      const loggedSets = [...current.loggedSets, set];
+      const isLastSetOfExercise = current.setIndex + 1 >= (entry?.targetSets ?? 1);
+      const isLastExercise = current.exerciseIndex + 1 >= current.plan.main.length;
+
+      const next: ActiveSession = {
+        ...current,
+        loggedSets,
+        setIndex: isLastSetOfExercise ? 0 : current.setIndex + 1,
+        exerciseIndex: isLastSetOfExercise
+          ? Math.min(
+              current.exerciseIndex + 1,
+              Math.max(0, current.plan.main.length - 1)
+            )
+          : current.exerciseIndex,
+        phase: isLastSetOfExercise && isLastExercise ? 'cooldown' : 'main',
+        updatedAt: new Date().toISOString(),
+      };
+
+      persist(next);
+      stopwatch.reset();
+      setRunning(false);
+      setRestDone(false);
+      setStage('rest');
+    },
+    [persist, stopwatch]
+  );
+
+  const handleHoldComplete = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) return;
+    const entry = current.plan.main[current.exerciseIndex];
+    if (!entry) return;
+    const seconds = entry.targetHoldSeconds ?? 30;
+    pulse();
+    logSet({
+      exerciseId: entry.exerciseId,
+      kind: 'main',
+      setNumber: current.setIndex + 1,
+      reps: null,
+      holdSeconds: seconds,
+      elapsedSeconds: seconds,
+      loggedAt: new Date().toISOString(),
+    });
+  }, [logSet]);
+
+  const hold = useCountdown(holdSeconds, handleHoldComplete);
+  const rest = useCountdown(restSeconds, () => setRestDone(true));
+  const cooldown = useCountdown(cooldownRoutine?.seconds ?? 30, () => {
+    advanceCooldown();
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* XP commit — once, when the summary is reached                     */
+  /* ---------------------------------------------------------------- */
+
+  useEffect(() => {
+    const current = sessionRef.current;
+    if (!current || current.phase !== 'summary' || current.committed) return;
+
+    const entries = buildCommitEntries(current.loggedSets, current.plan);
+    const result = commitSessionLogs(entries);
+
+    persist({
+      ...current,
+      committed: true,
+      finished: true,
+      xpAwarded: result.xpEarned,
+      masteredExerciseIds: result.masteredExerciseIds,
+      unlockedBadgeIds: result.unlockedBadgeIds,
+      updatedAt: new Date().toISOString(),
+    });
+    setSummary(result);
+  }, [session?.phase, session?.committed, commitSessionLogs, persist]);
+
+  useEffect(() => {
+    const current = sessionRef.current;
+    if (!current || current.phase !== 'summary' || !current.committed) return;
+    if (summary) return;
+    setSummary({
+      xpEarned: current.xpAwarded,
+      masteredExerciseIds: current.masteredExerciseIds,
+      unlockedBadgeIds: current.unlockedBadgeIds,
+    });
+  }, [session?.phase, session?.committed, session?.xpAwarded, summary]);
+
+  /* ---------------------------------------------------------------- */
+  /* Totals                                                            */
+  /* ---------------------------------------------------------------- */
+
+  const totals = useMemo(() => {
+    if (!session) {
+      return {
+        durationSeconds: 0,
+        setsCompleted: 0,
+        totalReps: 0,
+        totalHoldSeconds: 0,
+        exercisesTrained: 0,
+      };
+    }
+    return computeTotals(
+      session.loggedSets,
+      session.startedAt,
+      new Date().toISOString()
+    );
+  }, [session]);
+
+  /* ---------------------------------------------------------------- */
+  /* Actions                                                           */
+  /* ---------------------------------------------------------------- */
+
+  const startSet = useCallback(() => {
+    setStage('set');
+    setRunning(true);
+    stopwatch.reset();
+    stopwatch.start();
+  }, [stopwatch]);
+
+  const startHold = useCallback(() => {
+    setStage('set');
+    setRunning(true);
+    stopwatch.reset();
+    hold.setDuration(holdSeconds);
+    hold.start();
+  }, [hold, holdSeconds, stopwatch]);
+
+  const stopHoldEarly = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) return;
+    const entry = current.plan.main[current.exerciseIndex];
+    if (!entry) return;
+    const target = entry.targetHoldSeconds ?? 30;
+    const actuallyHeld = Math.max(0, target - hold.remaining);
+    hold.pause();
+    setRunning(false);
+    logSet({
+      exerciseId: entry.exerciseId,
+      kind: 'main',
+      setNumber: current.setIndex + 1,
+      reps: null,
+      holdSeconds: actuallyHeld,
+      elapsedSeconds: actuallyHeld,
+      loggedAt: new Date().toISOString(),
+    });
+  }, [hold, logSet]);
+
+  const finishRepSet = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) return;
+    const entry = current.plan.main[current.exerciseIndex];
+    if (!entry) return;
+    setRepsDraft(String(entry.targetReps ?? 10));
+    setRepsModalOpen(true);
+  }, []);
+
+  const confirmReps = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) return;
+    const entry = current.plan.main[current.exerciseIndex];
+    if (!entry) return;
+    const reps = Math.max(0, Number.parseInt(repsDraft, 10) || 0);
+    setRepsModalOpen(false);
+    setRunning(false);
+    logSet({
+      exerciseId: entry.exerciseId,
+      kind: 'main',
+      setNumber: current.setIndex + 1,
+      reps,
+      holdSeconds: null,
+      elapsedSeconds: stopwatch.elapsed,
+      loggedAt: new Date().toISOString(),
+    });
+  }, [logSet, repsDraft, stopwatch.elapsed]);
+
+  const skipRest = useCallback(() => {
+    rest.pause();
+    setRestDone(true);
+  }, [rest]);
+
+  const endSessionEarly = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) return;
+    Alert.alert(
+      'End session early?',
+      'Your logged sets are saved. Mastery XP is only granted for work you actually completed.',
+      [
+        { text: 'Keep training', style: 'cancel' },
+        {
+          text: 'End session',
+          style: 'destructive',
+          onPress: () => {
+            const entries = buildCommitEntries(current.loggedSets, current.plan);
+            const result = commitSessionLogs(entries);
+            persist({
+              ...current,
+              committed: true,
+              finished: true,
+              xpAwarded: result.xpEarned,
+              masteredExerciseIds: result.masteredExerciseIds,
+              unlockedBadgeIds: result.unlockedBadgeIds,
+              updatedAt: new Date().toISOString(),
+            });
+            setActiveSession(null);
+            router.replace('/(tabs)');
+          },
+        },
+      ]
+    );
+  }, [commitSessionLogs, persist, router, setActiveSession]);
+
+  const finishSession = useCallback(() => {
+    setActiveSession(null);
+    router.replace('/(tabs)');
+  }, [router, setActiveSession]);
+
+  /* ---------------------------------------------------------------- */
+  /* Rendering                                                         */
+  /* ---------------------------------------------------------------- */
+
+  if (!hydrated || !booted || !session || !plan) {
+    return (
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
+        <View style={styles.centered}>
+          <Text style={styles.loadingText}>Preparing your session…</Text>
+        </View>
+      </View>
+    );
+  }
+
+  const phase = session.phase;
+  const warmupProgress =
+    plan.warmup.length === 0 ? 1 : session.warmupIndex / plan.warmup.length;
+  const mainProgress =
+    plan.main.length === 0 ? 1 : (session.exerciseIndex + 1) / plan.main.length;
+  const cooldownProgress =
+    COOLDOWN_ROUTINES.length === 0
+      ? 1
+      : session.cooldownIndex / COOLDOWN_ROUTINES.length;
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top + spacing.sm }]}>
+      <View style={styles.header}>
+        <Pressable
+          onPress={endSessionEarly}
+          hitSlop={12}
+          accessibilityLabel="End session early"
+        >
+          <X size={22} color={colors.textMuted} />
+        </Pressable>
+        <Text style={styles.headerTitle}>Guided Session</Text>
+        <View style={styles.headerTimer}>
+          <TimerIcon size={14} color={colors.textFaint} />
+          <Text style={styles.headerTimerText}>
+            {Math.floor(totals.durationSeconds / 60)}m
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.phaseBar}>
+        <PhaseProgressBar
+          phase={phase}
+          warmupProgress={warmupProgress}
+          mainProgress={mainProgress}
+          cooldownProgress={cooldownProgress}
+        />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {phase === 'warmup' ? (
+          <WarmupPhase
+            exercise={warmupExercise}
+            entry={warmupEntry}
+            current={session.warmupIndex + 1}
+            total={plan.warmup.length}
+            countdown={hold}
+            onStart={() => {
+              if (!warmupEntry) return;
+              hold.setDuration(warmupEntry.targetHoldSeconds ?? 30);
+              hold.start();
+            }}
+            onPause={hold.pause}
+            onSkip={finishWarmup}
+            onLogReps={logWarmupReps}
+            onOpenMistakes={() => setMistakeModalOpen(true)}
+            activeMistakeId={activeMistakeId}
+          />
+        ) : null}
+
+        {phase === 'main' ? (
+          <MainPhase
+            exercise={mainExercise}
+            entry={mainEntry}
+            setNumber={setNumber}
+            totalSets={totalSets}
+            stage={stage}
+            running={running}
+            restDone={restDone}
+            rest={rest}
+            hold={hold}
+            stopwatch={stopwatch}
+            onStartSet={startSet}
+            onStartHold={startHold}
+            onPauseHold={hold.pause}
+            onResumeHold={hold.start}
+            onStopHoldEarly={stopHoldEarly}
+            onFinishRepSet={finishRepSet}
+            onSkipRest={skipRest}
+            onOpenMistakes={() => setMistakeModalOpen(true)}
+            activeMistakeId={activeMistakeId}
+          />
+        ) : null}
+
+        {phase === 'cooldown' ? (
+          <CooldownPhase
+            routine={cooldownRoutine}
+            index={session.cooldownIndex}
+            countdown={cooldown}
+            onStart={cooldown.start}
+            onPause={cooldown.pause}
+            onSkip={advanceCooldown}
+          />
+        ) : null}
+
+        {phase === 'summary' ? (
+          <SummaryPhase
+            session={session}
+            totals={totals}
+            summary={summary}
+            onIncrease={(exerciseId) => {
+              applyCompletionChoice(exerciseId, 'increase');
+            }}
+            onAdvance={(exerciseId) => {
+              applyCompletionChoice(exerciseId, 'advance');
+            }}
+            onPin={toggleShowcase}
+            onDone={finishSession}
+          />
+        ) : null}
+      </ScrollView>
+
+      {/* Reps input modal */}
+      <Modal
+        visible={repsModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRepsModalOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setRepsModalOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={() => undefined}>
+            <Text style={styles.modalTitle}>Reps completed</Text>
+            <Text style={styles.modalSubtitle}>
+              Enter the exact total reps you finished for set {setNumber}.
+            </Text>
+
+            <View style={styles.stepperRow}>
+              <Pressable
+                style={styles.stepperButton}
+                onPress={() =>
+                  setRepsDraft((value) =>
+                    String(Math.max(0, (Number.parseInt(value, 10) || 0) - 1))
+                  )
+                }
+              >
+                <Minus size={20} color={colors.text} />
+              </Pressable>
+              <TextInput
+                style={styles.stepperInput}
+                value={repsDraft}
+                onChangeText={(value) => setRepsDraft(value.replace(/[^0-9]/g, ''))}
+                keyboardType="number-pad"
+                accessibilityLabel="Reps completed"
+              />
+              <Pressable
+                style={styles.stepperButton}
+                onPress={() =>
+                  setRepsDraft((value) =>
+                    String((Number.parseInt(value, 10) || 0) + 1)
+                  )
+                }
+              >
+                <Plus size={20} color={colors.text} />
+              </Pressable>
+            </View>
+
+            <PrimaryButton
+              label={`Log Set ${setNumber} & Start Rest`}
+              onPress={confirmReps}
+              icon={<Text style={styles.checkGlyph}>✓</Text>}
+            />
+            <Pressable
+              style={styles.cancelButton}
+              onPress={() => setRepsModalOpen(false)}
+            >
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Form & mistakes modal */}
+      <MistakeModal
+        visible={mistakeModalOpen}
+        exercise={mainExercise ?? warmupExercise}
+        activeMistakeId={activeMistakeId}
+        onSelect={(mistakeId) => {
+          setActiveMistakeId(mistakeId);
+          setMistakeModalOpen(false);
+        }}
+        onClose={() => setMistakeModalOpen(false)}
+      />
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Phases                                                              */
+/* ------------------------------------------------------------------ */
+
+function WarmupPhase({
+  exercise,
+  entry,
+  current,
+  total,
+  countdown,
+  onStart,
+  onPause,
+  onSkip,
+  onLogReps,
+  onOpenMistakes,
+  activeMistakeId,
+}: {
+  exercise: Exercise | null;
+  entry: {
+    exerciseId: string;
+    targetReps: number | null;
+    targetHoldSeconds: number | null;
+  } | null;
+  current: number;
+  total: number;
+  countdown: ReturnType<typeof useCountdown>;
+  onStart: () => void;
+  onPause: () => void;
+  onSkip: () => void;
+  onLogReps: (reps: number) => void;
+  onOpenMistakes: () => void;
+  activeMistakeId: string | null;
+}) {
+  const [reps, setReps] = useState('');
+
+  if (!exercise || !entry) {
+    return (
+      <EmptyState
+        title="Warm-up complete"
+        message="Move on to your main sets."
+      />
+    );
+  }
+
+  const cue =
+    exercise.form_guide.execution_cues[0] ?? exercise.form_guide.breathing;
+  const rank = levelToRank(exercise.level);
+  const timed =
+    entry.targetHoldSeconds !== null && entry.targetHoldSeconds !== undefined;
+
+  return (
+    <View style={styles.phaseWrap}>
+      <View style={styles.phaseHeaderRow}>
+        <Text style={styles.phaseEyebrow}>
+          WARM-UP {current} OF {total}
+        </Text>
+        <View style={[styles.rankPill, { borderColor: rank.color }]}>
+          <Text style={[styles.rankPillText, { color: rank.color }]}>
+            {rank.label}
+          </Text>
+        </View>
+      </View>
+
+      <Text style={styles.phaseTitle}>{exercise.name}</Text>
+
+      <Card style={styles.mannequinCard}>
+        <ExerciseMannequin
+          animation={exercise.animation}
+          exerciseId={exercise.exercise_id}
+          activeMistakeId={activeMistakeId}
+          width={240}
+          height={250}
+        />
+      </Card>
+
+      <View style={styles.cueBox}>
+        <Text style={styles.cueLabel}>COACHING CUE</Text>
+        <Text style={styles.cueText}>{cue}</Text>
+      </View>
+
+      {timed ? (
+        <>
+          <BigTimer
+            seconds={countdown.remaining}
+            label="HOLD TIMER"
+            tint={countdown.running ? colors.accent : colors.textMuted}
+            pulsing={countdown.running}
+          />
+          <PrimaryButton
+            label={countdown.running ? 'Pause' : 'Start Timer'}
+            tone={countdown.running ? 'ghost' : 'accent'}
+            onPress={countdown.running ? onPause : onStart}
+            icon={
+              countdown.running ? (
+                <Pause size={16} color={colors.text} />
+              ) : (
+                <Play size={16} color="#052E16" />
+              )
+            }
+          />
+        </>
+      ) : (
+        <View style={styles.repsRow}>
+          <Text style={styles.repsLabel}>Target {entry.targetReps ?? 0} reps</Text>
+          <View style={styles.stepperRow}>
+            <Pressable
+              style={styles.stepperButton}
+              onPress={() =>
+                setReps((value) =>
+                  String(Math.max(0, (Number.parseInt(value, 10) || 0) - 1))
+                )
+              }
+            >
+              <Minus size={18} color={colors.text} />
+            </Pressable>
+            <TextInput
+              style={styles.stepperInput}
+              value={reps}
+              onChangeText={(value) => setReps(value.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              placeholder={String(entry.targetReps ?? 0)}
+              placeholderTextColor={colors.textFaint}
+              accessibilityLabel="Warm-up reps"
+            />
+            <Pressable
+              style={styles.stepperButton}
+              onPress={() =>
+                setReps((value) => String((Number.parseInt(value, 10) || 0) + 1))
+              }
+            >
+              <Plus size={18} color={colors.text} />
+            </Pressable>
+          </View>
+        </View>
+      )}
+
+      <PrimaryButton
+        label="Next Warm-Up"
+        tone="ghost"
+        onPress={() => {
+          if (!timed) onLogReps(Math.max(0, Number.parseInt(reps, 10) || 0));
+          onSkip();
+        }}
+        icon={<ChevronRight size={16} color={colors.text} />}
+      />
+
+      <Pressable style={styles.linkButton} onPress={onOpenMistakes}>
+        <AlertTriangle size={14} color={colors.warn} />
+        <Text style={styles.linkText}>Form & Mistakes</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function MainPhase({
+  exercise,
+  entry,
+  setNumber,
+  totalSets,
+  stage,
+  running,
+  restDone,
+  rest,
+  hold,
+  stopwatch,
+  onStartSet,
+  onStartHold,
+  onPauseHold,
+  onResumeHold,
+  onStopHoldEarly,
+  onFinishRepSet,
+  onSkipRest,
+  onOpenMistakes,
+  activeMistakeId,
+}: {
+  exercise: Exercise | null;
+  entry: {
+    exerciseId: string;
+    targetSets: number;
+    targetReps: number | null;
+    targetHoldSeconds: number | null;
+    restSeconds: number;
+    mode: 'reps' | 'hold';
+  } | null;
+  setNumber: number;
+  totalSets: number;
+  stage: Stage;
+  running: boolean;
+  restDone: boolean;
+  rest: ReturnType<typeof useCountdown>;
+  hold: ReturnType<typeof useCountdown>;
+  stopwatch: ReturnType<typeof useStopwatch>;
+  onStartSet: () => void;
+  onStartHold: () => void;
+  onPauseHold: () => void;
+  onResumeHold: () => void;
+  onStopHoldEarly: () => void;
+  onFinishRepSet: () => void;
+  onSkipRest: () => void;
+  onOpenMistakes: () => void;
+  activeMistakeId: string | null;
+}) {
+  if (!exercise || !entry) {
+    return (
+      <EmptyState
+        title="No exercises assigned"
+        message="Change your aim on the Today tab to unlock new work."
+      />
+    );
+  }
+
+  const rank = levelToRank(exercise.level);
+  const cue =
+    exercise.form_guide.execution_cues[0] ?? exercise.form_guide.breathing;
+  const isHold = entry.mode === 'hold';
+
+  return (
+    <View style={styles.phaseWrap}>
+      <View style={styles.phaseHeaderRow}>
+        <Text style={styles.phaseEyebrow}>
+          SET {setNumber} OF {totalSets}
+        </Text>
+        <View style={[styles.rankPill, { borderColor: rank.color }]}>
+          <Text style={[styles.rankPillText, { color: rank.color }]}>
+            {rank.label} · {rank.title}
+          </Text>
+        </View>
+      </View>
+
+      <Text style={styles.phaseTitle}>{exercise.name}</Text>
+
+      <Card style={styles.mannequinCard}>
+        <ExerciseMannequin
+          animation={exercise.animation}
+          exerciseId={exercise.exercise_id}
+          activeMistakeId={activeMistakeId}
+          width={250}
+          height={260}
+        />
+      </Card>
+
+      <View style={styles.cueBox}>
+        <Text style={styles.cueLabel}>COACHING CUE</Text>
+        <Text style={styles.cueText}>{cue}</Text>
+      </View>
+
+      {stage === 'rest' ? (
+        <>
+          <BigTimer
+            seconds={rest.remaining}
+            label="REST"
+            tint={restDone ? colors.info : colors.warn}
+            pulsing={!restDone}
+          />
+          <View style={styles.buttonRow}>
+            <Pressable style={styles.smallButton} onPress={() => rest.adjust(-15)}>
+              <Text style={styles.smallButtonText}>−15s</Text>
+            </Pressable>
+            <Pressable style={styles.smallButton} onPress={() => rest.adjust(15)}>
+              <Text style={styles.smallButtonText}>+15s</Text>
+            </Pressable>
+            <Pressable style={styles.smallButton} onPress={onSkipRest}>
+              <SkipForward size={14} color={colors.text} />
+              <Text style={styles.smallButtonText}>Skip</Text>
+            </Pressable>
+          </View>
+
+          {restDone ? (
+            <PrimaryButton
+              label={
+                setNumber < totalSets
+                  ? `Start Set ${setNumber + 1}`
+                  : 'Start Next Exercise'
+              }
+              onPress={() => {
+                setRestDone(false);
+                if (isHold) onStartHold();
+                else onStartSet();
+              }}
+              icon={<Play size={16} color="#052E16" />}
+            />
+          ) : (
+            <View style={styles.waitNote}>
+              <Text style={styles.waitText}>
+                Resting — the next set button lights up when the timer ends.
+              </Text>
+            </View>
+          )}
+        </>
+      ) : isHold ? (
+        <>
+          <BigTimer
+            seconds={hold.remaining}
+            label="HOLD"
+            tint={running ? colors.accent : colors.textMuted}
+            pulsing={running}
+          />
+          {!running ? (
+            <PrimaryButton
+              label={`Start Hold (Set ${setNumber})`}
+              onPress={onStartHold}
+              icon={<Play size={16} color="#052E16" />}
+            />
+          ) : (
+            <View style={styles.buttonRow}>
+              <PrimaryButton
+                label={hold.running ? 'Pause' : 'Resume'}
+                tone="ghost"
+                onPress={hold.running ? onPauseHold : onResumeHold}
+                icon={
+                  hold.running ? (
+                    <Pause size={16} color={colors.text} />
+                  ) : (
+                    <Play size={16} color={colors.text} />
+                  )
+                }
+              />
+              <PrimaryButton
+                label="Stop Early"
+                tone="danger"
+                onPress={onStopHoldEarly}
+                icon={<RotateCcw size={15} color={colors.danger} />}
+              />
+            </View>
+          )}
+        </>
+      ) : (
+        <>
+          {running ? (
+            <BigTimer
+              seconds={stopwatch.elapsed}
+              label="SET ELAPSED"
+              tint={colors.info}
+              pulsing
+            />
+          ) : (
+            <View style={styles.targetBox}>
+              <Text style={styles.targetLabel}>TARGET</Text>
+              <Text style={styles.targetValue}>{entry.targetReps ?? 0} reps</Text>
+            </View>
+          )}
+
+          {!running ? (
+            <PrimaryButton
+              label={`Start Set ${setNumber}`}
+              onPress={onStartSet}
+              icon={<Play size={16} color="#052E16" />}
+            />
+          ) : (
+            <PrimaryButton
+              label={`Finish Set ${setNumber}`}
+              onPress={onFinishRepSet}
+              icon={<Trophy size={16} color="#052E16" />}
+            />
+          )}
+        </>
+      )}
+
+      <Pressable style={styles.linkButton} onPress={onOpenMistakes}>
+        <AlertTriangle size={14} color={colors.warn} />
+        <Text style={styles.linkText}>Form & Mistakes</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function CooldownPhase({
+  routine,
+  index,
+  countdown,
+  onStart,
+  onPause,
+  onSkip,
+}: {
+  routine: (typeof COOLDOWN_ROUTINES)[number] | null;
+  index: number;
+  countdown: ReturnType<typeof useCountdown>;
+  onStart: () => void;
+  onPause: () => void;
+  onSkip: () => void;
+}) {
+  if (!routine) {
+    return (
+      <EmptyState
+        title="Cool-down complete"
+        message="Nice work — the summary is next."
+      />
+    );
+  }
+
+  return (
+    <View style={styles.phaseWrap}>
+      <Text style={styles.phaseEyebrow}>
+        COOL-DOWN {index + 1} OF {COOLDOWN_ROUTINES.length}
+      </Text>
+      <Text style={styles.phaseTitle}>{routine.title}</Text>
+
+      <BigTimer
+        seconds={countdown.remaining}
+        label="RELEASE"
+        tint={countdown.running ? colors.info : colors.textMuted}
+        pulsing={countdown.running}
+      />
+
+      <View style={styles.cueBox}>
+        <Text style={styles.cueLabel}>BREATHE</Text>
+        <Text style={styles.cueText}>{routine.breathing}</Text>
+        <Text style={styles.cueText}>{routine.cue}</Text>
+      </View>
+
+      <View style={styles.buttonRow}>
+        {countdown.running ? (
+          <PrimaryButton
+            label="Pause"
+            tone="ghost"
+            onPress={onPause}
+            icon={<Pause size={16} color={colors.text} />}
+          />
+        ) : (
+          <PrimaryButton
+            label="Start"
+            onPress={onStart}
+            icon={<Play size={16} color="#052E16" />}
+          />
+        )}
+        <PrimaryButton
+          label="Skip to Next"
+          tone="ghost"
+          onPress={onSkip}
+          icon={<SkipForward size={15} color={colors.text} />}
+        />
+      </View>
+
+      <View style={styles.cooldownList}>
+        {COOLDOWN_ROUTINES.map((item, itemIndex) => (
+          <View
+            key={item.id}
+            style={[
+              styles.cooldownRow,
+              itemIndex === index && styles.cooldownRowActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.cooldownRowText,
+                itemIndex === index && styles.cooldownRowTextActive,
+              ]}
+            >
+              {item.title}
+            </Text>
+            <Text style={styles.cooldownRowTime}>{formatDuration(item.seconds)}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function SummaryPhase({
+  session,
+  totals,
+  summary,
+  onIncrease,
+  onAdvance,
+  onPin,
+  onDone,
+}: {
+  session: ActiveSession;
+  totals: {
+    durationSeconds: number;
+    setsCompleted: number;
+    totalReps: number;
+    totalHoldSeconds: number;
+    exercisesTrained: number;
+  };
+  summary: CommitResult | null;
+  onIncrease: (exerciseId: string) => void;
+  onAdvance: (exerciseId: string) => void;
+  onPin: (badgeId: string) => void;
+  onDone: () => void;
+}) {
+  const xpEarned = summary?.xpEarned ?? session.xpAwarded;
+  const unlocked = summary?.unlockedBadgeIds ?? session.unlockedBadgeIds;
+
+  const trainedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const set of session.loggedSets) {
+      if (set.kind === 'main') ids.add(set.exerciseId);
+    }
+    return Array.from(ids);
+  }, [session.loggedSets]);
+
+  return (
+    <View style={styles.phaseWrap}>
+      <Text style={styles.phaseEyebrow}>SESSION COMPLETE</Text>
+      <Text style={styles.phaseTitle}>Session Summary</Text>
+
+      <Card style={styles.summaryCard}>
+        <View style={styles.summaryGrid}>
+          <SummaryStat label="Time" value={formatDuration(totals.durationSeconds)} />
+          <SummaryStat label="Sets" value={String(totals.setsCompleted)} />
+          <SummaryStat label="Reps" value={String(totals.totalReps)} />
+          <SummaryStat label="Hold" value={`${totals.totalHoldSeconds}s`} />
+          <SummaryStat label="Exercises" value={String(totals.exercisesTrained)} />
+          <SummaryStat label="XP earned" value={`+${xpEarned}`} accent />
+        </View>
+      </Card>
+
+      {unlocked.length > 0 ? (
+        <>
+          <SectionTitle
+            title="Badge Unlocked!"
+            subtitle="Pin it to your profile showcase"
+          />
+          <View style={styles.badgeRow}>
+            {unlocked.map((badgeId) => {
+              const exerciseId = badgeId.replace(/^badge_/, '');
+              const exercise = getExerciseById(exerciseId);
+              if (!exercise) return null;
+              const definition = getBadgeDefinition(exercise);
+              return (
+                <View key={badgeId} style={styles.badgeItem}>
+                  <ExerciseBadge badge={definition} size={78} />
+                  <Text style={styles.badgeName}>{definition.title}</Text>
+                  <Pressable style={styles.pinButton} onPress={() => onPin(badgeId)}>
+                    <Award size={13} color={colors.bg} />
+                    <Text style={styles.pinButtonText}>Pin to Profile</Text>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        </>
+      ) : null}
+
+      {trainedIds.length > 0 ? (
+        <>
+          <SectionTitle title="Progression Choice" subtitle="What do you want next?" />
+          {trainedIds.map((exerciseId) => {
+            const exercise = getExerciseById(exerciseId);
+            if (!exercise) return null;
+            return (
+              <Card key={exerciseId} style={styles.choiceCard}>
+                <View style={styles.choiceHeader}>
+                  <Sparkles size={15} color={colors.accent} />
+                  <Text style={styles.choiceExercise}>{exercise.name}</Text>
+                </View>
+                <Pressable
+                  style={styles.choiceRow}
+                  onPress={() => onIncrease(exerciseId)}
+                >
+                  <View style={styles.choiceTextWrap}>
+                    <Text style={styles.choiceTitle}>Increase Reps / Hold</Text>
+                    <Text style={styles.choiceDescription}>
+                      +2 reps or +5 seconds for the next session.
+                    </Text>
+                  </View>
+                  <ChevronRight size={17} color={colors.accent} />
+                </Pressable>
+                <Pressable
+                  style={styles.choiceRow}
+                  onPress={() => onAdvance(exerciseId)}
+                >
+                  <View style={styles.choiceTextWrap}>
+                    <Text style={styles.choiceTitle}>Move to Next Level</Text>
+                    <Text style={styles.choiceDescription}>
+                      Advance along your path to the next progression.
+                    </Text>
+                  </View>
+                  <ChevronRight size={17} color={colors.accent} />
+                </Pressable>
+              </Card>
+            );
+          })}
+        </>
+      ) : null}
+
+      <View style={styles.streakNote}>
+        <Flame size={15} color={colors.warn} />
+        <Text style={styles.streakNoteText}>
+          Session recorded — your streak has been updated.
+        </Text>
+      </View>
+
+      <PrimaryButton
+        label="Finish"
+        onPress={onDone}
+        icon={<Text style={styles.checkGlyph}>✓</Text>}
+      />
+    </View>
+  );
+}
+
+function SummaryStat({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value: string;
+  accent?: boolean;
+}) {
+  return (
+    <View style={styles.summaryStat}>
+      <Text style={[styles.summaryValue, accent && { color: colors.accent }]}>
+        {value}
+      </Text>
+      <Text style={styles.summaryLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function MistakeModal({
+  visible,
+  exercise,
+  activeMistakeId,
+  onSelect,
+  onClose,
+}: {
+  visible: boolean;
+  exercise: Exercise | null;
+  activeMistakeId: string | null;
+  onSelect: (mistakeId: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.modalBackdrop} onPress={onClose}>
+        <Pressable style={styles.modalSheet} onPress={() => undefined}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Form & Mistakes</Text>
+            <Pressable onPress={onClose} hitSlop={12}>
+              <X size={20} color={colors.textMuted} />
+            </Pressable>
+          </View>
+
+          {exercise ? (
+            <>
+              {exercise.common_mistakes.map((mistake) => (
+                <Pressable
+                  key={mistake.mistake_id}
+                  style={[
+                    styles.mistakeCard,
+                    activeMistakeId === mistake.mistake_id && styles.mistakeCardActive,
+                  ]}
+                  onPress={() => onSelect(mistake.mistake_id)}
+                >
+                  <View style={styles.mistakeHeader}>
+                    <AlertTriangle size={15} color={colors.danger} />
+                    <Text style={styles.mistakeTitle}>{mistake.title}</Text>
+                  </View>
+                  <Text style={styles.mistakeWhy}>{mistake.why_it_matters}</Text>
+                  <Text style={[styles.mistakeWhy, { color: colors.accent }]}>
+                    {mistake.fix}
+                  </Text>
+                </Pressable>
+              ))}
+            </>
+          ) : (
+            <Text style={styles.modalSubtitle}>No exercise selected.</Text>
+          )}
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    color: colors.textMuted,
+    fontSize: 14,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+  },
+  headerTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  headerTimer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 44,
+    justifyContent: 'flex-end',
+  },
+  headerTimerText: {
+    color: colors.textFaint,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  phaseBar: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+  },
+  content: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+  },
+  phaseWrap: {
+    gap: spacing.md,
+  },
+  phaseHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  phaseEyebrow: {
+    color: colors.textFaint,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.6,
+  },
+  phaseTitle: {
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: '800',
+  },
+  rankPill: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  rankPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  mannequinCard: {
+    alignItems: 'center',
+  },
+  cueBox: {
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: 4,
+  },
+  cueLabel: {
+    color: colors.textFaint,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  cueText: {
+    color: colors.text,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  smallButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    flex: 1,
+    minHeight: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.cardAlt,
+  },
+  smallButtonText: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  repsRow: {
+    gap: spacing.sm,
+  },
+  repsLabel: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  stepperButton: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.cardAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperInput: {
+    flex: 1,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.cardAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+    textAlign: 'center',
+    color: colors.text,
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  waitNote: {
+    paddingVertical: spacing.sm,
+  },
+  waitText: {
+    color: colors.textFaint,
+    fontSize: 12,
+    textAlign: 'center',
+  },
+  targetBox: {
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.cardAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  targetLabel: {
+    color: colors.textFaint,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  targetValue: {
+    color: colors.text,
+    fontSize: 26,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  linkButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: spacing.sm,
+  },
+  linkText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cooldownList: {
+    gap: 6,
+  },
+  cooldownRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.sm,
+    backgroundColor: colors.cardAlt,
+  },
+  cooldownRowActive: {
+    borderWidth: 1,
+    borderColor: colors.info,
+  },
+  cooldownRowText: {
+    color: colors.textFaint,
+    fontSize: 13,
+    flex: 1,
+  },
+  cooldownRowTextActive: {
+    color: colors.text,
+    fontWeight: '700',
+  },
+  cooldownRowTime: {
+    color: colors.textFaint,
+    fontSize: 12,
+  },
+  summaryCard: {
+    gap: spacing.md,
+  },
+  summaryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  summaryStat: {
+    width: '30%',
+    minWidth: 92,
+    flexGrow: 1,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  summaryValue: {
+    color: colors.text,
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  summaryLabel: {
+    color: colors.textFaint,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  badgeItem: {
+    alignItems: 'center',
+    gap: 6,
+    width: 150,
+  },
+  badgeName: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  pinButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+  },
+  pinButtonText: {
+    color: colors.bg,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  choiceCard: {
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  choiceHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  choiceExercise: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  choiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+  },
+  choiceTextWrap: {
+    flex: 1,
+  },
+  choiceTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  choiceDescription: {
+    color: colors.textFaint,
+    fontSize: 12,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  streakNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    justifyContent: 'center',
+  },
+  streakNoteText: {
+    color: colors.textFaint,
+    fontSize: 12,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.78)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    paddingBottom: spacing.xxl,
+    gap: spacing.md,
+  },
+  modalSheet: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    paddingBottom: spacing.xxl,
+    gap: spacing.sm,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    color: colors.text,
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  modalSubtitle: {
+    color: colors.textMuted,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  cancelButton: {
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+  },
+  cancelText: {
+    color: colors.textMuted,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  mistakeCard: {
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    gap: 4,
+  },
+  mistakeCardActive: {
+    borderColor: colors.danger,
+  },
+  mistakeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  mistakeTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  mistakeWhy: {
+    color: colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  checkGlyph: {
+    color: '#052E16',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+});

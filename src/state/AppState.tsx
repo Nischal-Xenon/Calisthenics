@@ -32,9 +32,16 @@ import {
   localDateKey,
   recordSession,
   recordStepActivity,
+  recordWorkWithoutXp,
   todayKey,
 } from '../lib/progress';
 import { StorageKeys, localStore, readJson, writeJson } from '../lib/storage';
+import {
+  ActiveSession,
+  clearActiveSession,
+  readActiveSession,
+  writeActiveSession,
+} from '../lib/session';
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 import { generateFriendCode } from '../lib/leaderboard';
 import {
@@ -97,6 +104,11 @@ export interface AppStateValue {
   quests: DailyQuest[];
   todayKey: string;
 
+  /** The in-progress guided session, persisted after every logged set. */
+  activeSession: ActiveSession | null;
+  /** Stores (or updates) the in-progress guided session. */
+  setActiveSession: (session: ActiveSession | null) => void;
+
   /** Live step activity for today. */
   steps: StepTrackingState;
   /** Requests pedometer permission and starts tracking. */
@@ -113,7 +125,21 @@ export interface AppStateValue {
   completeOnboarding: (patch: Partial<UserProfile>) => void;
 
   logExercise: (exerciseId: string, log: SetLog) => void;
-  completeSession: (exerciseIds: string[]) => void;
+  /**
+   * Commits the real logged sets of a finished guided session and returns the
+   * XP, mastered exercises and unlocked badges. Idempotent: the XP event ids
+   * are deterministic, so a retry never double-counts.
+   */
+  commitSessionLogs: (
+    entries: { exerciseId: string; log: SetLog }[]
+  ) => { xpEarned: number; masteredExerciseIds: string[]; unlockedBadgeIds: string[] };
+  /**
+   * Saves logged work without granting any XP — used when a session ends
+   * early, so partial work is never mistaken for a completed session.
+   */
+  commitSessionWorkWithoutXp: (
+    entries: { exerciseId: string; log: SetLog }[]
+  ) => { xpEarned: number; masteredExerciseIds: string[]; unlockedBadgeIds: string[] };
   applyCompletionChoice: (
     exerciseId: string,
     choice: CompletionChoice,
@@ -141,6 +167,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const [profile, setProfile] = useState<UserProfile>(emptyProfile);
   const [progress, setProgress] = useState<ProgressState>(defaultProgress);
+  const [activeSession, setActiveSessionState] = useState<ActiveSession | null>(null);
 
   // Step tracking -----------------------------------------------------
   const stepProviderRef = useRef<StepProvider>(createPedometerProvider());
@@ -154,10 +181,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   /** The total XP last pushed to the server, so `xp_achieved_at` only moves on real gains. */
   const lastSyncedXpRef = useRef<number | null>(null);
   const profileRef = useRef<UserProfile>(emptyProfile);
+  /** The latest progress snapshot, so session commits always use fresh data. */
+  const progressRef = useRef<ProgressState>(defaultProgress);
 
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
+
+  useEffect(() => {
+    progressRef.current = progress;
+  }, [progress]);
 
   /* -------------------------------------------------------------- */
   /* Hydration                                                        */
@@ -173,6 +206,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         readJson<boolean>(localStore, LOCAL_PREVIEW_KEY, false),
       ]);
 
+      const storedSession = await readActiveSession();
+
       if (cancelled) return;
 
       const mergedProfile: UserProfile = { ...emptyProfile, ...storedProfile };
@@ -184,6 +219,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setProfile(mergedProfile);
       setProgress({ ...defaultProgress, ...storedProgress });
       setLocalPreview(previewFlag === true);
+      // A session that was interrupted (app closed mid-workout) is restored so
+      // the Today tab can offer "Resume Session" instead of losing the sets.
+      setActiveSessionState(storedSession);
 
       const supabase = getSupabase();
       if (!supabase) {
@@ -394,15 +432,40 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const completeSession = useCallback((exerciseIds: string[]) => {
-    setProgress((current) => {
-      const entries = exerciseIds.map((exerciseId) => ({
-        exerciseId,
-        log: { sets: 3, reps: 10, holdSeconds: 30 },
-      }));
-      return recordSession(current, entries, todayKey()).progress;
-    });
-  }, []);
+  /**
+   * Commits the real logged sets of a guided session.
+   *
+   * The result is computed from the latest progress snapshot so the caller
+   * can render the XP summary immediately.
+   */
+  const commitSessionLogs = useCallback(
+    (entries: { exerciseId: string; log: SetLog }[]) => {
+      const result = recordSession(progressRef.current, entries, activeDateKey);
+      setProgress(result.progress);
+      return {
+        xpEarned: result.xpEarned,
+        masteredExerciseIds: result.masteredExerciseIds,
+        unlockedBadgeIds: result.unlockedBadgeIds,
+      };
+    },
+    [activeDateKey]
+  );
+
+  /**
+   * Saves logged work without granting XP (early end of a session).
+   */
+  const commitSessionWorkWithoutXp = useCallback(
+    (entries: { exerciseId: string; log: SetLog }[]) => {
+      const result = recordWorkWithoutXp(progressRef.current, entries, activeDateKey);
+      setProgress(result.progress);
+      return {
+        xpEarned: result.xpEarned,
+        masteredExerciseIds: result.masteredExerciseIds,
+        unlockedBadgeIds: result.unlockedBadgeIds,
+      };
+    },
+    [activeDateKey]
+  );
 
   const applyCompletionChoice = useCallback(
     (
@@ -484,6 +547,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const resetProgress = useCallback(() => {
     setProgress(defaultProgress);
+  }, []);
+
+  const setActiveSession = useCallback((session: ActiveSession | null) => {
+    setActiveSessionState(session);
+    if (session) {
+      void writeActiveSession(session);
+    } else {
+      void clearActiveSession();
+    }
   }, []);
 
   const startLocalPreview = useCallback((displayName?: string) => {
@@ -656,6 +728,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       assigned,
       quests,
       todayKey: activeDateKey,
+      activeSession,
+      setActiveSession,
       steps,
       enableStepTracking,
       claimStepQuest,
@@ -666,7 +740,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       toggleSecondaryGoal,
       completeOnboarding,
       logExercise,
-      completeSession,
+      commitSessionLogs,
+      commitSessionWorkWithoutXp,
       applyCompletionChoice,
       swapExercise,
       markMastered,
@@ -687,13 +762,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       assigned,
       quests,
       activeDateKey,
+      activeSession,
+      setActiveSession,
       updateProfile,
       togglePainTag,
       setActiveGoal,
       toggleSecondaryGoal,
       completeOnboarding,
       logExercise,
-      completeSession,
+      commitSessionLogs,
+      commitSessionWorkWithoutXp,
       applyCompletionChoice,
       swapExercise,
       markMastered,

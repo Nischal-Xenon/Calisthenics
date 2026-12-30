@@ -885,6 +885,33 @@ export function recordSession(
   entries: { exerciseId: string; log: SetLog }[],
   date: string
 ): SessionRecordResult {
+  return recordEntries(progress, entries, date, true);
+}
+
+/**
+ * Records real logged work **without** granting any XP.
+ *
+ * This is used when a guided session ends early: the sets the athlete
+ * actually performed are saved (bests, completion count, session history) but
+ * no XP is awarded, so partial work can never be mistaken for a full session.
+ */
+export function recordWorkWithoutXp(
+  progress: ProgressState,
+  entries: { exerciseId: string; log: SetLog }[],
+  date: string
+): SessionRecordResult {
+  return recordEntries(progress, entries, date, false);
+}
+
+/**
+ * Shared implementation behind `recordSession` and `recordWorkWithoutXp`.
+ */
+function recordEntries(
+  progress: ProgressState,
+  entries: { exerciseId: string; log: SetLog }[],
+  date: string,
+  awardXp: boolean
+): SessionRecordResult {
   let next = progress;
   let xpEarned = 0;
   const masteredExerciseIds: string[] = [];
@@ -908,16 +935,19 @@ export function recordSession(
         : Math.max(current.bestHoldSeconds ?? 0, entry.log.holdSeconds);
 
     const met = meetsMasteryCriteria(exercise, entry.log);
-    const masteryXp = met
+    // Mastery is only ever granted when XP is granted, so partial work can
+    // never consume the one-time mastery award.
+    const canMaster = awardXp && met;
+    const masteryXp = canMaster
       ? current.masteryXp + exercise.base_xp
       : current.masteryXp + Math.round(exercise.base_xp * 0.4);
 
     const updated: ExerciseProgress = {
       ...current,
-      status: met ? 'mastered' : current.status === 'locked' ? 'unlocked' : current.status,
+      status: canMaster ? 'mastered' : current.status === 'locked' ? 'unlocked' : current.status,
       masteryXp,
       timesCompleted: current.timesCompleted + 1,
-      mastered: current.mastered || met,
+      mastered: current.mastered || canMaster,
       bestSets,
       bestReps,
       bestHoldSeconds,
@@ -930,13 +960,15 @@ export function recordSession(
     };
 
     // Completion XP — idempotent per exercise per date.
-    const completionEventId = `session:${date}:${exercise.exercise_id}`;
-    const completionXp = Math.round(exercise.base_xp * 0.4);
-    const completion = grantXp(next, completionXp, completionEventId);
-    next = completion.progress;
-    xpEarned += completion.granted;
+    if (awardXp) {
+      const completionEventId = `session:${date}:${exercise.exercise_id}`;
+      const completionXp = Math.round(exercise.base_xp * 0.4);
+      const completion = grantXp(next, completionXp, completionEventId);
+      next = completion.progress;
+      xpEarned += completion.granted;
+    }
 
-    if (met && !current.mastered) {
+    if (canMaster && !current.mastered) {
       masteredExerciseIds.push(exercise.exercise_id);
 
       // First-time mastery XP.
