@@ -1,27 +1,15 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
-  Award,
   ChevronLeft,
-  ChevronRight,
   Link2,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
 } from 'lucide-react-native';
 
-import { ExerciseBadge } from '../../src/components/ExerciseBadge';
 import { ExerciseMannequin } from '../../src/components/ExerciseMannequin';
 import {
   Badge,
@@ -36,11 +24,10 @@ import {
   getJointFriendlyAlternatives,
   getPrerequisites,
 } from '../../src/data/exercises';
-import { getBadgeDefinition, withAlpha } from '../../src/lib/badges';
+import { withAlpha } from '../../src/lib/badges';
 import {
   canTryNextLevel,
   getNextOnPath,
-  meetsMasteryCriteria,
   targetsForProfile,
 } from '../../src/lib/progress';
 import { levelToRank } from '../../src/lib/ranks';
@@ -53,21 +40,10 @@ export default function ExerciseDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, progress, logExercise, applyCompletionChoice, toggleShowcase } = useAppState();
+  const { profile, progress } = useAppState();
 
   const [tab, setTab] = useState<Tab>('how');
   const [activeMistakeId, setActiveMistakeId] = useState<string | null>(null);
-
-  // Logging state
-  const [sets, setSets] = useState<string>('');
-  const [reps, setReps] = useState<string>('');
-  const [hold, setHold] = useState<string>('');
-  const [skipTestPassed, setSkipTestPassed] = useState(false);
-
-  // Completion sheet
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [unlockedBadgeIds, setUnlockedBadgeIds] = useState<string[]>([]);
-  const [celebration, setCelebration] = useState(false);
 
   const exercise = useMemo(() => (id ? getExerciseById(id) : undefined), [id]);
 
@@ -93,53 +69,9 @@ export default function ExerciseDetailScreen() {
     return canTryNextLevel(exercise, profile, nextExercise);
   }, [exercise, profile, nextExercise]);
 
-  const handleLog = useCallback(() => {
-    if (!exercise || !targets) return;
-
-    const log = {
-      sets: Number.parseInt(sets, 10) || targets.sets,
-      reps: targets.reps === null ? null : Number.parseInt(reps, 10) || targets.reps,
-      holdSeconds:
-        targets.holdSeconds === null
-          ? null
-          : Number.parseInt(hold, 10) || targets.holdSeconds,
-    };
-
-    const met = meetsMasteryCriteria(exercise, log);
-    logExercise(exercise.exercise_id, log);
-
-    if (met) {
-      const result = applyCompletionChoice(exercise.exercise_id, 'advance');
-      setUnlockedBadgeIds(result.unlockedBadgeIds);
-      setCelebration(result.unlockedBadgeIds.length > 0);
-      setSheetOpen(true);
-    }
-  }, [exercise, targets, sets, reps, hold, logExercise, applyCompletionChoice]);
-
-  const handleIncrease = useCallback(() => {
-    if (!exercise) return;
-    applyCompletionChoice(exercise.exercise_id, 'increase');
-    setSheetOpen(false);
-  }, [exercise, applyCompletionChoice]);
-
-  const handleAdvance = useCallback(() => {
-    if (!exercise) return;
-    const result = applyCompletionChoice(exercise.exercise_id, 'advance');
-    setUnlockedBadgeIds(result.unlockedBadgeIds);
-    setCelebration(result.unlockedBadgeIds.length > 0);
-    setSheetOpen(false);
-  }, [exercise, applyCompletionChoice]);
-
-  const handleTryNextLevel = useCallback(() => {
-    if (!exercise) return;
-    const result = applyCompletionChoice(exercise.exercise_id, 'advance', {
-      skipTest: true,
-      skipTestPassed: skipTestPassed,
-    });
-    setUnlockedBadgeIds(result.unlockedBadgeIds);
-    setCelebration(result.unlockedBadgeIds.length > 0);
-    setSheetOpen(false);
-  }, [exercise, applyCompletionChoice, skipTestPassed]);
+  const handleStartSession = useCallback(() => {
+    router.push('/session');
+  }, [router]);
 
   if (!exercise) {
     return (
@@ -152,7 +84,6 @@ export default function ExerciseDetailScreen() {
   const criteria = exercise.mastery_criteria;
   const prerequisites = getPrerequisites(exercise);
   const alternatives = getJointFriendlyAlternatives(exercise);
-  const badge = getBadgeDefinition(exercise);
   const rank = levelToRank(exercise.level);
   const targetSets = entry?.currentTargetSets ?? targets?.sets ?? criteria.sets;
   const targetReps = entry?.currentTargetReps ?? targets?.reps ?? criteria.reps;
@@ -245,31 +176,12 @@ export default function ExerciseDetailScreen() {
           ) : null}
         </Card>
 
-        <SectionTitle title="Log your set" subtitle="Real sets decide mastery" />
+        <SectionTitle title="Train this exercise" subtitle="Sets are logged inside the guided session" />
         <Card style={styles.logCard}>
           <View style={styles.logRow}>
-            <LogField
-              label="Sets"
-              value={sets}
-              onChange={setSets}
-              placeholder={String(targetSets)}
-            />
-            {targetReps !== null ? (
-              <LogField
-                label="Reps"
-                value={reps}
-                onChange={setReps}
-                placeholder={String(targetReps)}
-              />
-            ) : null}
-            {targetHold !== null ? (
-              <LogField
-                label="Hold (s)"
-                value={hold}
-                onChange={setHold}
-                placeholder={String(targetHold)}
-              />
-            ) : null}
+            <Stat label="Sets" value={String(targetSets)} />
+            <Stat label="Reps" value={targetReps === null ? '—' : String(targetReps)} />
+            <Stat label="Hold" value={targetHold === null ? '—' : `${targetHold}s`} />
           </View>
 
           <Text style={styles.logHint}>
@@ -278,41 +190,29 @@ export default function ExerciseDetailScreen() {
             {criteria.rest_seconds}s
           </Text>
 
-          <PrimaryButton label="Log set" onPress={handleLog} icon={<TrendingUp size={16} color="#052E16" />} />
+          <Text style={styles.logHint}>
+            XP and mastery are awarded by the guided session player once the real sets are
+            completed — there is no one-tap shortcut here.
+          </Text>
 
-          {!mastered && tryNext.allowed && nextExercise ? (
+          <PrimaryButton
+            label="Start Calisthenics"
+            onPress={handleStartSession}
+            icon={<TrendingUp size={16} color="#052E16" />}
+          />
+
+          {!mastered && nextExercise ? (
             <>
-              <Pressable
-                style={styles.skipTestRow}
-                onPress={() => setSkipTestPassed((value) => !value)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: skipTestPassed }}
-              >
-                <View style={[styles.checkbox, skipTestPassed && styles.checkboxChecked]}>
-                  {skipTestPassed ? (
-                    <Text style={styles.checkmark}>✓</Text>
-                  ) : null}
+              <Text style={styles.skipTestHint}>
+                Skip test for {nextExercise.name}: {exercise.skip_test_description}
+              </Text>
+              {tryNext.allowed ? null : (
+                <View style={styles.lockedNote}>
+                  <ShieldCheck size={14} color={colors.textFaint} />
+                  <Text style={styles.lockedNoteText}>{tryNext.reason}</Text>
                 </View>
-                <Text style={styles.skipTestText}>
-                  I passed the skip test for {nextExercise.name}
-                </Text>
-              </Pressable>
-              <Text style={styles.skipTestHint}>{exercise.skip_test_description}</Text>
-              <PrimaryButton
-                label={`Try ${nextExercise.name}`}
-                tone="ghost"
-                onPress={handleTryNextLevel}
-                disabled={!skipTestPassed}
-                icon={<ChevronRight size={15} color={colors.text} />}
-              />
+              )}
             </>
-          ) : null}
-
-          {!mastered && !tryNext.allowed && tryNext.reason ? (
-            <View style={styles.lockedNote}>
-              <ShieldCheck size={14} color={colors.textFaint} />
-              <Text style={styles.lockedNoteText}>{tryNext.reason}</Text>
-            </View>
           ) : null}
         </Card>
 
@@ -475,138 +375,6 @@ export default function ExerciseDetailScreen() {
         ) : null}
       </ScrollView>
 
-      {/* Two-button completion sheet */}
-      <Modal
-        visible={sheetOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSheetOpen(false)}
-      >
-        <Pressable style={styles.modalBackdrop} onPress={() => setSheetOpen(false)}>
-          <Pressable style={styles.modalSheet} onPress={() => undefined}>
-            {celebration ? (
-              <View style={styles.celebration}>
-                <Sparkles size={20} color={colors.accent} />
-                <Text style={styles.celebrationTitle}>
-                  Badge unlocked — {rank.label} {rank.title}!
-                </Text>
-              </View>
-            ) : (
-              <Text style={styles.modalTitle}>Session logged</Text>
-            )}
-
-            {unlockedBadgeIds.length > 0 ? (
-              <View style={styles.unlockedRow}>
-                {unlockedBadgeIds.map((badgeId) => {
-                  const definition = getBadgeDefinition(
-                    getExerciseById(badgeId.replace(/^badge_/, '')) ?? exercise
-                  );
-                  return (
-                    <View key={badgeId} style={styles.unlockedItem}>
-                      <ExerciseBadge badge={definition} size={72} />
-                      <Text style={styles.unlockedName}>{definition.title}</Text>
-                      <Pressable
-                        style={styles.showcaseButton}
-                        onPress={() => {
-                          toggleShowcase(badgeId);
-                          setSheetOpen(false);
-                        }}
-                      >
-                        <Award size={13} color={colors.bg} />
-                        <Text style={styles.showcaseButtonText}>Showcase on Profile</Text>
-                      </Pressable>
-                    </View>
-                  );
-                })}
-              </View>
-            ) : null}
-
-            <Text style={styles.modalSubtitle}>
-              Mastery criteria met. How do you want to continue?
-            </Text>
-
-            <Pressable style={styles.choiceCard} onPress={handleIncrease}>
-              <View style={styles.choiceText}>
-                <Text style={styles.choiceTitle}>Increase Reps / Hold</Text>
-                <Text style={styles.choiceDescription}>
-                  Stay on {exercise.name} next session with a higher target
-                  {targetReps !== null
-                    ? ` (${Math.min(25, targetReps + 2)} reps)`
-                    : targetHold !== null
-                      ? ` (${Math.min(90, targetHold + 5)}s hold)`
-                      : ''}
-                  .
-                </Text>
-              </View>
-              <ChevronRight size={18} color={colors.accent} />
-            </Pressable>
-
-            <Pressable style={styles.choiceCard} onPress={handleAdvance}>
-              <View style={styles.choiceText}>
-                <Text style={styles.choiceTitle}>Move to Next Level</Text>
-                <Text style={styles.choiceDescription}>
-                  {nextExercise
-                    ? `Preview ${nextExercise.name} and unlock its path.`
-                    : 'You have reached the end of this path.'}
-                </Text>
-              </View>
-              <ChevronRight size={18} color={colors.accent} />
-            </Pressable>
-
-            {nextExercise ? (
-              <Pressable
-                style={styles.nextPreview}
-                onPress={() => {
-                  setSheetOpen(false);
-                  router.push(`/exercise/${nextExercise.exercise_id}`);
-                }}
-              >
-                <ExerciseMannequin
-                  animation={nextExercise.animation}
-                  exerciseId={nextExercise.exercise_id}
-                  width={110}
-                  height={110}
-                  frozen
-                />
-                <View style={styles.nextPreviewText}>
-                  <Text style={styles.nextPreviewLabel}>NEXT ON YOUR PATH</Text>
-                  <Text style={styles.nextPreviewName}>{nextExercise.name}</Text>
-                  <Text style={styles.nextPreviewMeta}>
-                    Rank {levelToRank(nextExercise.level).label} · {nextExercise.base_xp} XP
-                  </Text>
-                </View>
-              </Pressable>
-            ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
-    </View>
-  );
-}
-
-function LogField({
-  label,
-  value,
-  onChange,
-  placeholder,
-}: {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <View style={styles.logField}>
-      <Text style={styles.logFieldLabel}>{label}</Text>
-      <TextInput
-        style={styles.logInput}
-        value={value}
-        onChangeText={(next) => onChange(next.replace(/[^0-9]/g, ''))}
-        placeholder={placeholder}
-        placeholderTextColor={colors.textFaint}
-        keyboardType="number-pad"
-        accessibilityLabel={label}
-      />
     </View>
   );
 }

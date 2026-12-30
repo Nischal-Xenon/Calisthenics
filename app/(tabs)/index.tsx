@@ -34,6 +34,7 @@ import {
   getGoal,
   levelFromXp,
 } from '../../src/lib/progress';
+import { buildSessionPlan } from '../../src/lib/session';
 import { formatDistance } from '../../src/lib/steps';
 import { levelToRank, xpLevelToUserRank } from '../../src/lib/ranks';
 import { withAlpha } from '../../src/lib/badges';
@@ -51,11 +52,11 @@ export default function TodayScreen() {
     quests,
     setActiveGoal,
     swapExercise,
-    completeSession,
+    activeSession,
+    todayKey,
   } = useAppState();
 
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
-  const [completed, setCompleted] = useState(false);
   const [swapped, setSwapped] = useState<Record<string, string>>({});
 
   const level = useMemo(() => levelFromXp(progress.totalXp), [progress.totalXp]);
@@ -80,10 +81,23 @@ export default function TodayScreen() {
     [swapExercise]
   );
 
-  const handleComplete = useCallback(() => {
-    completeSession(assigned.all.map((item) => item.exercise.exercise_id));
-    setCompleted(true);
-  }, [assigned, completeSession]);
+  const plan = useMemo(
+    () => buildSessionPlan(profile, progress, todayKey),
+    [profile, progress, todayKey]
+  );
+
+  const warmupCount = plan.warmup.length;
+  const exerciseCount = plan.main.length + warmupCount;
+  // A session is only resumable when it belongs to today — the session player
+  // restores yesterday's progress into a fresh session instead.
+  const resumable =
+    activeSession !== null &&
+    !activeSession.finished &&
+    activeSession.date === todayKey;
+
+  const handleStart = useCallback(() => {
+    router.push('/session');
+  }, [router]);
 
   if (!hydrated) {
     return (
@@ -318,18 +332,25 @@ export default function TodayScreen() {
             </View>
           ) : null}
 
+          {resumable ? (
+            <PrimaryButton
+              label="Resume Session"
+              tone="ghost"
+              onPress={handleStart}
+              icon={<Play size={18} color={colors.text} />}
+            />
+          ) : null}
+
           <PrimaryButton
-            label={completed ? 'Session logged' : 'Complete session'}
-            onPress={handleComplete}
-            disabled={completed || assigned.all.length === 0}
-            icon={
-              completed ? (
-                <Check size={18} color="#052E16" />
-              ) : (
-                <Play size={18} color="#052E16" />
-              )
-            }
+            label="Start Calisthenics"
+            onPress={handleStart}
+            disabled={plan.main.length === 0 && plan.warmup.length === 0}
+            icon={<Play size={18} color="#052E16" />}
           />
+          <Text style={styles.ctaHint}>
+            Warm-Up • {exerciseCount} {exerciseCount === 1 ? 'Exercise' : 'Exercises'} • ~
+            {plan.estimatedMinutes} min • Cool-Down
+          </Text>
         </Card>
 
         {/* Daily quests */}
@@ -793,6 +814,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     flex: 1,
     lineHeight: 17,
+  },
+  ctaHint: {
+    color: colors.textFaint,
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: -spacing.sm,
   },
   questGrid: {
     gap: spacing.md,

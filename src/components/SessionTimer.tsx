@@ -22,6 +22,13 @@ export interface Countdown {
   adjust: (deltaSeconds: number) => void;
   /** Sets the duration without starting the clock. */
   setDuration: (seconds: number) => void;
+  /**
+   * Reads the remaining time synchronously.
+   *
+   * The React state lags one render behind, so this is used when the exact
+   * remaining time matters — e.g. working out how long a hold actually lasted.
+   */
+  readRemaining: () => number;
 }
 
 /**
@@ -39,13 +46,24 @@ export function useCountdown(
   const deadlineRef = useRef<number | null>(null);
   const completeRef = useRef<(() => void) | undefined>(onComplete);
   const durationRef = useRef(totalSeconds);
+  /**
+   * The remaining time is mirrored in a ref so the imperative helpers can
+   * read and write it without relying on a state updater — updater functions
+   * must stay pure, because React may invoke them more than once.
+   */
+  const remainingRef = useRef(Math.max(0, totalSeconds));
 
   completeRef.current = onComplete;
 
+  const applyRemaining = useCallback((seconds: number) => {
+    remainingRef.current = seconds;
+    setRemaining(seconds);
+  }, []);
+
   useEffect(() => {
     durationRef.current = totalSeconds;
-    setRemaining(Math.max(0, totalSeconds));
-  }, [totalSeconds]);
+    applyRemaining(Math.max(0, totalSeconds));
+  }, [totalSeconds, applyRemaining]);
 
   useEffect(() => {
     if (!running) return;
@@ -54,7 +72,7 @@ export function useCountdown(
       const deadline = deadlineRef.current;
       if (deadline === null) return;
       const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      setRemaining(left);
+      applyRemaining(left);
       if (left <= 0) {
         deadlineRef.current = null;
         setRunning(false);
@@ -65,46 +83,66 @@ export function useCountdown(
     tick();
     const interval = setInterval(tick, 250);
     return () => clearInterval(interval);
-  }, [running]);
+  }, [running, applyRemaining]);
 
   const start = useCallback(() => {
-    setRemaining((current) => {
-      const seconds = current > 0 ? current : durationRef.current;
-      deadlineRef.current = Date.now() + seconds * 1000;
-      return seconds;
-    });
+    const seconds =
+      remainingRef.current > 0 ? remainingRef.current : durationRef.current;
+    remainingRef.current = seconds;
+    deadlineRef.current = Date.now() + seconds * 1000;
+    setRemaining(seconds);
     setRunning(true);
   }, []);
 
   const pause = useCallback(() => {
+    const deadline = deadlineRef.current;
+    if (deadline !== null) {
+      // Freeze the clock at the exact moment it was paused.
+      applyRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    }
     deadlineRef.current = null;
     setRunning(false);
-  }, []);
+  }, [applyRemaining]);
 
   const reset = useCallback(() => {
     deadlineRef.current = null;
     setRunning(false);
-    setRemaining(durationRef.current);
-  }, []);
+    applyRemaining(durationRef.current);
+  }, [applyRemaining]);
 
-  const adjust = useCallback((deltaSeconds: number) => {
-    setRemaining((current) => {
-      const next = Math.max(0, current + deltaSeconds);
+  const adjust = useCallback(
+    (deltaSeconds: number) => {
+      const next = Math.max(0, remainingRef.current + deltaSeconds);
+      applyRemaining(next);
       if (running && deadlineRef.current !== null) {
         deadlineRef.current = Date.now() + next * 1000;
       }
-      return next;
-    });
-  }, [running]);
+    },
+    [running, applyRemaining]
+  );
 
-  const setDuration = useCallback((seconds: number) => {
-    durationRef.current = Math.max(0, seconds);
-    deadlineRef.current = null;
-    setRunning(false);
-    setRemaining(Math.max(0, seconds));
-  }, []);
+  const setDuration = useCallback(
+    (seconds: number) => {
+      durationRef.current = Math.max(0, seconds);
+      deadlineRef.current = null;
+      setRunning(false);
+      applyRemaining(Math.max(0, seconds));
+    },
+    [applyRemaining]
+  );
 
-  return { remaining, running, start, pause, reset, adjust, setDuration };
+  const readRemaining = useCallback(() => remainingRef.current, []);
+
+  return {
+    remaining,
+    running,
+    start,
+    pause,
+    reset,
+    adjust,
+    setDuration,
+    readRemaining,
+  };
 }
 
 export interface Stopwatch {

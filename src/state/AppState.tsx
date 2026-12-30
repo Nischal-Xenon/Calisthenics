@@ -30,9 +30,8 @@ import {
   getSwapTarget,
   increaseTarget,
   localDateKey,
-  recordSession,
+  recordSessionSplit,
   recordStepActivity,
-  recordWorkWithoutXp,
   todayKey,
 } from '../lib/progress';
 import { StorageKeys, localStore, readJson, writeJson } from '../lib/storage';
@@ -124,21 +123,15 @@ export interface AppStateValue {
   toggleSecondaryGoal: (goal: GoalId) => void;
   completeOnboarding: (patch: Partial<UserProfile>) => void;
 
-  logExercise: (exerciseId: string, log: SetLog) => void;
   /**
-   * Commits the real logged sets of a finished guided session and returns the
-   * XP, mastered exercises and unlocked badges. Idempotent: the XP event ids
-   * are deterministic, so a retry never double-counts.
+   * Commits a session in two buckets: exercises whose required sets were
+   * really logged (worth XP) and partially completed ones (saved locally,
+   * worth no XP at all).
    */
-  commitSessionLogs: (
-    entries: { exerciseId: string; log: SetLog }[]
-  ) => { xpEarned: number; masteredExerciseIds: string[]; unlockedBadgeIds: string[] };
-  /**
-   * Saves logged work without granting any XP — used when a session ends
-   * early, so partial work is never mistaken for a completed session.
-   */
-  commitSessionWorkWithoutXp: (
-    entries: { exerciseId: string; log: SetLog }[]
+  commitSessionSplit: (
+    completed: { exerciseId: string; log: SetLog }[],
+    partial: { exerciseId: string; log: SetLog }[],
+    date?: string
   ) => { xpEarned: number; masteredExerciseIds: string[]; unlockedBadgeIds: string[] };
   applyCompletionChoice: (
     exerciseId: string,
@@ -425,39 +418,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const logExercise = useCallback((exerciseId: string, log: SetLog) => {
-    setProgress((current) => {
-      const result = recordSession(current, [{ exerciseId, log }], todayKey());
-      return result.progress;
-    });
-  }, []);
-
   /**
-   * Commits the real logged sets of a guided session.
+   * Commits a session, splitting the logged work into "completed" (worth XP)
+   * and "partial" (saved locally, but worth no XP).
    *
-   * The result is computed from the latest progress snapshot so the caller
-   * can render the XP summary immediately.
+   * The two steps are chained on the same progress snapshot, so the partial
+   * work is recorded on top of the XP that was already granted.
    */
-  const commitSessionLogs = useCallback(
-    (entries: { exerciseId: string; log: SetLog }[]) => {
-      const result = recordSession(progressRef.current, entries, activeDateKey);
-      setProgress(result.progress);
-      return {
-        xpEarned: result.xpEarned,
-        masteredExerciseIds: result.masteredExerciseIds,
-        unlockedBadgeIds: result.unlockedBadgeIds,
-      };
-    },
-    [activeDateKey]
-  );
+  const commitSessionSplit = useCallback(
+    (
+      completed: { exerciseId: string; log: SetLog }[],
+      partial: { exerciseId: string; log: SetLog }[],
+      date?: string
+    ) => {
+      const result = recordSessionSplit(
+        progressRef.current,
+        completed,
+        partial,
+        date ?? activeDateKey
+      );
 
-  /**
-   * Saves logged work without granting XP (early end of a session).
-   */
-  const commitSessionWorkWithoutXp = useCallback(
-    (entries: { exerciseId: string; log: SetLog }[]) => {
-      const result = recordWorkWithoutXp(progressRef.current, entries, activeDateKey);
       setProgress(result.progress);
+
       return {
         xpEarned: result.xpEarned,
         masteredExerciseIds: result.masteredExerciseIds,
@@ -478,18 +460,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const result =
         choice === 'increase'
           ? {
-              progress: increaseTarget(progress, exerciseId),
+              progress: increaseTarget(progressRef.current, exerciseId),
               masteredExerciseIds: [] as string[],
               unlockedBadgeIds: [] as string[],
               xpEarned: 0,
               nextExercise: undefined,
             }
-          : advanceToNextLevel(progress, exerciseId, profileRef.current, options);
+          : advanceToNextLevel(progressRef.current, exerciseId, profileRef.current, options);
 
+      progressRef.current = result.progress;
       setProgress(result.progress);
       return result;
     },
-    [progress]
+    []
   );
 
   const swapExercise = useCallback(
@@ -739,9 +722,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setActiveGoal,
       toggleSecondaryGoal,
       completeOnboarding,
-      logExercise,
-      commitSessionLogs,
-      commitSessionWorkWithoutXp,
+      commitSessionSplit,
       applyCompletionChoice,
       swapExercise,
       markMastered,
@@ -769,9 +750,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setActiveGoal,
       toggleSecondaryGoal,
       completeOnboarding,
-      logExercise,
-      commitSessionLogs,
-      commitSessionWorkWithoutXp,
+      commitSessionSplit,
       applyCompletionChoice,
       swapExercise,
       markMastered,

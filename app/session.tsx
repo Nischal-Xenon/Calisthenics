@@ -41,11 +41,11 @@ import { levelToRank } from '../src/lib/ranks';
 import {
   ActiveSession,
   LoggedSet,
-  buildCommitEntries,
   buildSessionPlan,
   computeTotals,
   createActiveSession,
   readActiveSession,
+  splitCommitEntries,
 } from '../src/lib/session';
 import { useAppState } from '../src/state/AppState';
 import { colors, radius, spacing } from '../src/theme';
@@ -72,6 +72,13 @@ function pulse(): void {
 
 type Stage = 'set' | 'rest';
 
+/** Fallback hold length when a plan entry has no explicit hold target. */
+const HOLD_DEFAULT_SECONDS = 45;
+/** Fallback rest length between sets. */
+const REST_DEFAULT_SECONDS = 60;
+/** Fallback warm-up timer length for timed warm-ups. */
+const WARMUP_DEFAULT_SECONDS = 30;
+
 interface CommitResult {
   xpEarned: number;
   masteredExerciseIds: string[];
@@ -88,7 +95,7 @@ export default function SessionScreen() {
     todayKey,
     activeSession,
     setActiveSession,
-    commitSessionLogs,
+    commitSessionSplit,
     applyCompletionChoice,
     toggleShowcase,
   } = useAppState();
@@ -101,6 +108,7 @@ export default function SessionScreen() {
   const [stage, setStage] = useState<Stage>('set');
   const [running, setRunning] = useState(false);
   const [restDone, setRestDone] = useState(false);
+  const [nextIsNewExercise, setNextIsNewExercise] = useState(false);
   const [summary, setSummary] = useState<CommitResult | null>(null);
 
   const sessionRef = useRef<ActiveSession | null>(null);
@@ -118,7 +126,7 @@ export default function SessionScreen() {
       const stored = await readActiveSession();
       if (cancelled) return;
 
-      if (stored && stored.date === todayKey) {
+      if (stored && stored.date === todayKey && !stored.finished) {
         sessionRef.current = stored;
         setActiveSession(stored);
       } else {
@@ -208,30 +216,58 @@ export default function SessionScreen() {
     [persist]
   );
 
-  const advanceCooldown = useCallback(() => {
-    const current = sessionRef.current;
-    if (!current) return;
-    const nextIndex = current.cooldownIndex + 1;
-    if (nextIndex >= COOLDOWN_ROUTINES.length) {
-      persist({ ...current, phase: 'summary', updatedAt: new Date().toISOString() });
-      return;
-    }
-    persist({
-      ...current,
-      cooldownIndex: nextIndex,
-      updatedAt: new Date().toISOString(),
-    });
-  }, [persist]);
+  /**
+   * True while the cool-down is running itself — the timer then advances to
+   * the next routine on its own.
+   */
+  const cooldownAutoRef = useRef(false);
+
+  const advanceCooldown = useCallback(
+    (auto: boolean) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      cooldownAutoRef.current = auto;
+      const nextIndex = current.cooldownIndex + 1;
+      if (nextIndex >= COOLDOWN_ROUTINES.length) {
+        persist({ ...current, phase: 'summary', updatedAt: new Date().toISOString() });
+        return;
+      }
+      persist({
+        ...current,
+        cooldownIndex: nextIndex,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [persist]
+  );
 
   /* ---------------------------------------------------------------- */
   /* Timers                                                            */
   /* ---------------------------------------------------------------- */
 
-  const holdSeconds = mainEntry?.targetHoldSeconds ?? 30;
-  const restSeconds = mainEntry?.restSeconds ?? 60;
+  const holdSeconds = mainEntry?.targetHoldSeconds ?? HOLD_DEFAULT_SECONDS;
 
   const stopwatch = useStopwatch();
 
+  /**
+   * The rest clock. The duration is set explicitly from the exercise that was
+   * just performed, so the timer always matches the last completed set.
+   */
+  const rest = useCountdown(REST_DEFAULT_SECONDS, () => setRestDone(true));
+
+  /**
+   * `logSet` is referenced by the hold countdown's completion callback, which
+   * is created before `logSet` itself — the ref breaks that cycle.
+   */
+  const logSetRef = useRef<(set: LoggedSet) => void>(() => undefined);
+
+  /**
+   * Saves one completed main set and moves the session into the rest stage.
+   *
+   * The exercise/set indices advance immediately so the persisted session
+   * always points at the *next* set to perform — that is what makes an
+   * interrupted session resumable.
+   */
   const logSet = useCallback(
     (set: LoggedSet) => {
       const current = sessionRef.current;
@@ -260,19 +296,31 @@ export default function SessionScreen() {
       stopwatch.reset();
       setRunning(false);
       setRestDone(false);
+
+      if (isLastSetOfExercise && isLastExercise) {
+        // The last main set is done — the cool-down starts automatically.
+        setStage('set');
+        return;
+      }
+
       setStage('rest');
+      setNextIsNewExercise(isLastSetOfExercise);
+      rest.setDuration(entry?.restSeconds ?? REST_DEFAULT_SECONDS);
+      rest.start();
     },
-    [persist, stopwatch]
+    [persist, rest, stopwatch]
   );
+
+  logSetRef.current = logSet;
 
   const handleHoldComplete = useCallback(() => {
     const current = sessionRef.current;
     if (!current) return;
     const entry = current.plan.main[current.exerciseIndex];
     if (!entry) return;
-    const seconds = entry.targetHoldSeconds ?? 30;
+    const seconds = entry.targetHoldSeconds ?? HOLD_DEFAULT_SECONDS;
     pulse();
-    logSet({
+    logSetRef.current({
       exerciseId: entry.exerciseId,
       kind: 'main',
       setNumber: current.setIndex + 1,
@@ -281,24 +329,114 @@ export default function SessionScreen() {
       elapsedSeconds: seconds,
       loggedAt: new Date().toISOString(),
     });
-  }, [logSet]);
+  }, []);
 
-  const hold = useCountdown(holdSeconds, handleHoldComplete);
-  const rest = useCountdown(restSeconds, () => setRestDone(true));
-  const cooldown = useCountdown(cooldownRoutine?.seconds ?? 30, () => {
-    advanceCooldown();
+  const hold = useCountdown(HOLD_DEFAULT_SECONDS, handleHoldComplete);
+  const warmup = useCountdown(WARMUP_DEFAULT_SECONDS, () => {
+    finishWarmup();
   });
+
+  const cooldown = useCountdown(30, () => {
+    advanceCooldown(true);
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Timer durations follow the current plan entry                    */
+  /* ---------------------------------------------------------------- */
+
+  // The applied duration is tracked by identity so a re-render never resets a
+  // clock that is already running, while a genuinely new item always gets a
+  // fresh duration — even when two items happen to last the same number of
+  // seconds.
+  const holdItemRef = useRef<string | null>(null);
+  const warmupItemRef = useRef<string | null>(null);
+  const cooldownItemRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!mainEntry) return;
+    if (holdItemRef.current === mainEntry.exerciseId) return;
+    holdItemRef.current = mainEntry.exerciseId;
+    hold.setDuration(mainEntry.targetHoldSeconds ?? HOLD_DEFAULT_SECONDS);
+  }, [hold, mainEntry]);
+
+  useEffect(() => {
+    if (!warmupEntry) return;
+    if (warmupItemRef.current === warmupEntry.exerciseId) return;
+    warmupItemRef.current = warmupEntry.exerciseId;
+    warmup.setDuration(warmupEntry.targetHoldSeconds ?? WARMUP_DEFAULT_SECONDS);
+  }, [warmup, warmupEntry]);
+
+  useEffect(() => {
+    if (!cooldownRoutine) return;
+    if (cooldownItemRef.current === cooldownRoutine.id) return;
+    cooldownItemRef.current = cooldownRoutine.id;
+    cooldown.setDuration(cooldownRoutine.seconds);
+    // A routine that finished on its own rolls straight into the next one.
+    if (cooldownAutoRef.current) cooldown.start();
+  }, [cooldown, cooldownRoutine]);
+
+  /**
+   * Starts the next set once the rest timer has elapsed.
+   *
+   * The indices were already advanced by `logSet`, so this only kicks off the
+   * timer for whatever set comes next.
+   */
+  const startNextSet = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) return;
+
+    const nextEntry = current.plan.main[current.exerciseIndex];
+    if (!nextEntry) return;
+
+    rest.pause();
+    setRestDone(false);
+    setStage('set');
+    setRunning(true);
+
+    if (nextEntry.mode === 'hold') {
+      hold.setDuration(nextEntry.targetHoldSeconds ?? HOLD_DEFAULT_SECONDS);
+      hold.start();
+    } else {
+      stopwatch.reset();
+      stopwatch.start();
+    }
+  }, [hold, rest, stopwatch]);
 
   /* ---------------------------------------------------------------- */
   /* XP commit — once, when the summary is reached                     */
   /* ---------------------------------------------------------------- */
 
+  const commitGuardRef = useRef(false);
+
+  /**
+   * The single place where a session's XP is committed.
+   *
+   * The guard makes the commit idempotent: the XP event ids are deterministic
+   * (`session:<date>:<exerciseId>` and `mastery:<exerciseId>`), so a retry
+   * can never double-count.
+   */
   useEffect(() => {
     const current = sessionRef.current;
-    if (!current || current.phase !== 'summary' || current.committed) return;
+    if (!current || current.phase !== 'summary') return;
 
-    const entries = buildCommitEntries(current.loggedSets, current.plan);
-    const result = commitSessionLogs(entries);
+    // Already committed (e.g. the summary was restored after a reload) —
+    // show what was granted without committing again.
+    if (current.committed) {
+      setSummary((previous) =>
+        previous ?? {
+          xpEarned: current.xpAwarded,
+          masteredExerciseIds: current.masteredExerciseIds,
+          unlockedBadgeIds: current.unlockedBadgeIds,
+        }
+      );
+      return;
+    }
+
+    if (commitGuardRef.current) return;
+    commitGuardRef.current = true;
+
+    const split = splitCommitEntries(current.loggedSets, current.plan);
+    const result = commitSessionSplit(split.completed, split.partial, current.date);
 
     persist({
       ...current,
@@ -310,22 +448,18 @@ export default function SessionScreen() {
       updatedAt: new Date().toISOString(),
     });
     setSummary(result);
-  }, [session?.phase, session?.committed, commitSessionLogs, persist]);
-
-  useEffect(() => {
-    const current = sessionRef.current;
-    if (!current || current.phase !== 'summary' || !current.committed) return;
-    if (summary) return;
-    setSummary({
-      xpEarned: current.xpAwarded,
-      masteredExerciseIds: current.masteredExerciseIds,
-      unlockedBadgeIds: current.unlockedBadgeIds,
-    });
-  }, [session?.phase, session?.committed, session?.xpAwarded, summary]);
+  }, [session?.phase, session?.committed, commitSessionSplit, persist]);
 
   /* ---------------------------------------------------------------- */
   /* Totals                                                            */
   /* ---------------------------------------------------------------- */
+
+  // Keeps the elapsed-time readout in the header and summary live.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const interval = setInterval(() => setTick((value) => value + 1), 1000);
+    return () => clearInterval(interval);
+  }, []);
 
   const totals = useMemo(() => {
     if (!session) {
@@ -342,7 +476,8 @@ export default function SessionScreen() {
       session.startedAt,
       new Date().toISOString()
     );
-  }, [session]);
+    // `tick` re-computes the elapsed time every second.
+  }, [session, tick]);
 
   /* ---------------------------------------------------------------- */
   /* Actions                                                           */
@@ -368,9 +503,11 @@ export default function SessionScreen() {
     if (!current) return;
     const entry = current.plan.main[current.exerciseIndex];
     if (!entry) return;
-    const target = entry.targetHoldSeconds ?? 30;
-    const actuallyHeld = Math.max(0, target - hold.remaining);
+    const target = entry.targetHoldSeconds ?? HOLD_DEFAULT_SECONDS;
+    // Pause first so the remaining time is frozen at its exact value, then
+    // work out how long the hold actually lasted.
     hold.pause();
+    const actuallyHeld = Math.max(0, target - hold.readRemaining());
     setRunning(false);
     logSet({
       exerciseId: entry.exerciseId,
@@ -419,6 +556,18 @@ export default function SessionScreen() {
   const endSessionEarly = useCallback(() => {
     const current = sessionRef.current;
     if (!current) return;
+
+    const close = () => {
+      setActiveSession(null);
+      router.replace('/(tabs)');
+    };
+
+    // The summary already committed the XP — never commit twice.
+    if (current.committed) {
+      close();
+      return;
+    }
+
     Alert.alert(
       'End session early?',
       'Your logged sets are saved. Mastery XP is only granted for work you actually completed.',
@@ -428,24 +577,16 @@ export default function SessionScreen() {
           text: 'End session',
           style: 'destructive',
           onPress: () => {
-            const entries = buildCommitEntries(current.loggedSets, current.plan);
-            const result = commitSessionLogs(entries);
-            persist({
-              ...current,
-              committed: true,
-              finished: true,
-              xpAwarded: result.xpEarned,
-              masteredExerciseIds: result.masteredExerciseIds,
-              unlockedBadgeIds: result.unlockedBadgeIds,
-              updatedAt: new Date().toISOString(),
-            });
-            setActiveSession(null);
-            router.replace('/(tabs)');
+            // The real logged sets are saved locally, but XP is only granted
+            // for exercises whose required sets were actually performed.
+            const split = splitCommitEntries(current.loggedSets, current.plan);
+            commitSessionSplit(split.completed, split.partial, current.date);
+            close();
           },
         },
       ]
     );
-  }, [commitSessionLogs, persist, router, setActiveSession]);
+  }, [commitSessionSplit, router, setActiveSession]);
 
   const finishSession = useCallback(() => {
     setActiveSession(null);
@@ -510,17 +651,18 @@ export default function SessionScreen() {
       >
         {phase === 'warmup' ? (
           <WarmupPhase
+            key={`warmup-${session.warmupIndex}`}
             exercise={warmupExercise}
             entry={warmupEntry}
             current={session.warmupIndex + 1}
             total={plan.warmup.length}
-            countdown={hold}
+            countdown={warmup}
             onStart={() => {
               if (!warmupEntry) return;
-              hold.setDuration(warmupEntry.targetHoldSeconds ?? 30);
-              hold.start();
+              warmup.setDuration(warmupEntry.targetHoldSeconds ?? WARMUP_DEFAULT_SECONDS);
+              warmup.start();
             }}
-            onPause={hold.pause}
+            onPause={warmup.pause}
             onSkip={finishWarmup}
             onLogReps={logWarmupReps}
             onOpenMistakes={() => setMistakeModalOpen(true)}
@@ -537,6 +679,7 @@ export default function SessionScreen() {
             stage={stage}
             running={running}
             restDone={restDone}
+            nextIsNewExercise={nextIsNewExercise}
             rest={rest}
             hold={hold}
             stopwatch={stopwatch}
@@ -547,6 +690,8 @@ export default function SessionScreen() {
             onStopHoldEarly={stopHoldEarly}
             onFinishRepSet={finishRepSet}
             onSkipRest={skipRest}
+            onResetRestDone={() => setRestDone(false)}
+            onStartNext={startNextSet}
             onOpenMistakes={() => setMistakeModalOpen(true)}
             activeMistakeId={activeMistakeId}
           />
@@ -559,7 +704,7 @@ export default function SessionScreen() {
             countdown={cooldown}
             onStart={cooldown.start}
             onPause={cooldown.pause}
-            onSkip={advanceCooldown}
+            onSkip={() => advanceCooldown(false)}
           />
         ) : null}
 
@@ -687,7 +832,7 @@ function WarmupPhase({
   onOpenMistakes: () => void;
   activeMistakeId: string | null;
 }) {
-  const [reps, setReps] = useState('');
+  const [reps, setReps] = useState(() => String(entry?.targetReps ?? 0));
 
   if (!exercise || !entry) {
     return (
@@ -791,11 +936,13 @@ function WarmupPhase({
       )}
 
       <PrimaryButton
-        label="Next Warm-Up"
+        label={timed ? 'Skip Warm-Up' : 'Next Warm-Up'}
         tone="ghost"
         onPress={() => {
-          if (!timed) onLogReps(Math.max(0, Number.parseInt(reps, 10) || 0));
-          onSkip();
+          // Rep-based warm-ups log their reps (which advances the warm-up
+          // index); timed warm-ups are simply skipped forward.
+          if (timed) onSkip();
+          else onLogReps(Math.max(0, Number.parseInt(reps, 10) || 0));
         }}
         icon={<ChevronRight size={16} color={colors.text} />}
       />
@@ -816,6 +963,7 @@ function MainPhase({
   stage,
   running,
   restDone,
+  nextIsNewExercise,
   rest,
   hold,
   stopwatch,
@@ -826,6 +974,8 @@ function MainPhase({
   onStopHoldEarly,
   onFinishRepSet,
   onSkipRest,
+  onResetRestDone,
+  onStartNext,
   onOpenMistakes,
   activeMistakeId,
 }: {
@@ -843,6 +993,8 @@ function MainPhase({
   stage: Stage;
   running: boolean;
   restDone: boolean;
+  /** True when the upcoming set is the first set of the next exercise. */
+  nextIsNewExercise: boolean;
   rest: ReturnType<typeof useCountdown>;
   hold: ReturnType<typeof useCountdown>;
   stopwatch: ReturnType<typeof useStopwatch>;
@@ -853,6 +1005,8 @@ function MainPhase({
   onStopHoldEarly: () => void;
   onFinishRepSet: () => void;
   onSkipRest: () => void;
+  onResetRestDone: () => void;
+  onStartNext: () => void;
   onOpenMistakes: () => void;
   activeMistakeId: string | null;
 }) {
@@ -874,7 +1028,9 @@ function MainPhase({
     <View style={styles.phaseWrap}>
       <View style={styles.phaseHeaderRow}>
         <Text style={styles.phaseEyebrow}>
-          SET {setNumber} OF {totalSets}
+          {stage === 'rest'
+            ? `RESTING · NEXT: SET ${setNumber} OF ${totalSets}`
+            : `SET ${setNumber} OF ${totalSets}`}
         </Text>
         <View style={[styles.rankPill, { borderColor: rank.color }]}>
           <Text style={[styles.rankPillText, { color: rank.color }]}>
@@ -924,15 +1080,9 @@ function MainPhase({
           {restDone ? (
             <PrimaryButton
               label={
-                setNumber < totalSets
-                  ? `Start Set ${setNumber + 1}`
-                  : 'Start Next Exercise'
+                nextIsNewExercise ? 'Start Next Exercise' : `Start Set ${setNumber}`
               }
-              onPress={() => {
-                setRestDone(false);
-                if (isHold) onStartHold();
-                else onStartSet();
-              }}
+              onPress={onStartNext}
               icon={<Play size={16} color="#052E16" />}
             />
           ) : (

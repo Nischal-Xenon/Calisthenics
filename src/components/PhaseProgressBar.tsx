@@ -1,9 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing } from '../theme';
 
-export type SessionPhase = 'warmup' | 'main' | 'cooldown' | 'summary';
+import type { SessionPhase } from '../lib/session';
+
+export type { SessionPhase };
 
 const PHASES: { key: SessionPhase; label: string }[] = [
   { key: 'warmup', label: 'WARM-UP' },

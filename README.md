@@ -21,6 +21,9 @@ Everything the app decides — workout assignment, prerequisite pathing, XP, lev
 - **Leaderboards** — Global, National and Friends scopes over Weekly and All-Time windows, resolved server-side by a privacy-safe SQL function, with a public athlete card showing only handle, country, rank and pinned badges.
 - **Friends** — every athlete gets a shareable `CALI-XXXX` code; requests can be sent, accepted or declined, and accepted friends are the "Friends" leaderboard scope.
 - **Streak freezes** — one missed day can be absorbed with a freeze token; tokens are earned every 7 active days and capped at 2.
+- **Guided Session Player** — a full-screen, dark, distraction-free workout player with a `WARM-UP → MAIN SETS → COOL-DOWN → SUMMARY` phase bar. Warm-up auto-loads today's wrist-prep nodes; main sets run set-by-set with a looping mannequin, the F → S rank badge, a "Form & Mistakes" sheet, rep steppers and high-contrast hold countdowns; rest is automatic from each exercise's `rest_seconds` with ±15 s and skip; the cool-down is a typed four-item release routine; the summary reports time, sets, reps, hold seconds, XP, unlocked badges (with "Pin to Profile") and the per-exercise progression choice.
+- **No one-tap shortcuts** — the Today tab and the exercise reference screen offer no "Complete" button. XP and mastery can only be earned by performing the real sets inside the player.
+- **Crash-safe sessions** — the in-progress session (`currentPhase`, `exerciseIndex`, `setIndex`, `loggedSets`, `startedAt`) is written to AsyncStorage after every logged set, so closing the app mid-workout brings back a **Resume Session** button.
 - **Four tabs** — Today, Tracks, Leaderboard and Profile. The exercise library is retained as a read-only form reference but is no longer a visible tab.
 
 ## Getting started
@@ -92,17 +95,41 @@ app/                    expo-router screens
   (tabs)/               Today, Tracks, Leaderboard, Profile (+ hidden library reference)
   auth.tsx              sign-in / sign-up / offline preview
   onboarding.tsx        four-step wizard
-  exercise/[id].tsx     logging, completion sheet, badge unlock
+  session.tsx           Guided Session Player (warm-up → main → cool-down → summary)
+  exercise/[id].tsx     read-only form reference (no XP-granting actions)
 src/
   data/                 bundled exercise dataset + typed accessors
+                         + cooldown.ts (typed cool-down routine constant)
   lib/                  progress/DAG engine, supabase client, sync, hashing, badges,
-                        steps engine, leaderboard/friends
+                         steps engine, leaderboard/friends, session.ts (plan + state)
   state/AppState.tsx    app state, persistence, background sync
   components/           shared UI, exercise mannequin, collectible badge,
-                        stride calibration sheet
+                         stride calibration sheet, phase progress bar, session timers
 supabase/schema.sql     base tables, RLS policies, triggers
 supabase/migrations_v4_leaderboards.sql   friends, step logs, leaderboard RPCs
 ```
+
+## Guided session
+
+The player lives in `app/session.tsx` and is driven by a deterministic plan
+(`src/lib/session.ts`):
+
+- `buildSessionPlan(profile, progress, todayKey)` produces the warm-up block
+  (today's wrist-prep ancestors), the main block (the DAG frontier, respecting
+  aim, equipment, pain tags, PAR-Q+ and under-18 mode) and an estimated
+  duration.
+- `createActiveSession` / `readActiveSession` / `writeActiveSession` own the
+  persisted session. Every logged set advances the indices and rewrites the
+  session, so the stored state always points at the *next* set to perform.
+- `splitCommitEntries` separates the logged work into a **completed** bucket
+  (worth XP) and a **partial** bucket (saved locally, worth nothing). It grades
+  against the targets that were actually assigned, so an under-18 profile with
+  gentler targets is not penalised, and ending a session early can never award
+  the XP of a session that was never finished.
+- XP is committed once, when the summary is reached, through
+  `commitSessionSplit` → `recordSessionSplit`. The XP event ids are
+  deterministic (`session:<date>:<exerciseId>`, `mastery:<exerciseId>`), so a
+  retry can never double-count.
 
 ## Safety notes
 

@@ -889,6 +889,50 @@ export function recordSession(
 }
 
 /**
+ * Records a session in two buckets.
+ *
+ * `completed` holds the exercises whose required sets were really performed —
+ * they earn their XP. `partial` holds the exercises that were started but not
+ * finished — they are saved locally (bests, completion count) but earn
+ * nothing, so a session that was ended early can never be worth as much as a
+ * finished one.
+ */
+export function recordSessionSplit(
+  progress: ProgressState,
+  completed: { exerciseId: string; log: SetLog }[],
+  partial: { exerciseId: string; log: SetLog }[],
+  date: string
+): SessionRecordResult {
+  if (completed.length === 0 && partial.length === 0) {
+    return { progress, xpEarned: 0, masteredExerciseIds: [], unlockedBadgeIds: [] };
+  }
+
+  const withXp = recordEntries(progress, completed, date, true, false);
+  const withoutXp = recordEntries(withXp.progress, partial, date, false, false);
+
+  const exerciseIds = [...completed, ...partial].map((entry) => entry.exerciseId);
+  const next: ProgressState = {
+    ...withoutXp.progress,
+    sessions: [
+      ...withoutXp.progress.sessions,
+      {
+        date,
+        exerciseIds,
+        xpEarned: withXp.xpEarned,
+        completed: completed.length > 0,
+      },
+    ].slice(-120),
+  };
+
+  return {
+    progress: next,
+    xpEarned: withXp.xpEarned,
+    masteredExerciseIds: withXp.masteredExerciseIds,
+    unlockedBadgeIds: withXp.unlockedBadgeIds,
+  };
+}
+
+/**
  * Records real logged work **without** granting any XP.
  *
  * This is used when a guided session ends early: the sets the athlete
@@ -910,8 +954,13 @@ function recordEntries(
   progress: ProgressState,
   entries: { exerciseId: string; log: SetLog }[],
   date: string,
-  awardXp: boolean
+  awardXp: boolean,
+  appendSession: boolean = true
 ): SessionRecordResult {
+  if (entries.length === 0) {
+    return { progress, xpEarned: 0, masteredExerciseIds: [], unlockedBadgeIds: [] };
+  }
+
   let next = progress;
   let xpEarned = 0;
   const masteredExerciseIds: string[] = [];
@@ -1001,13 +1050,15 @@ function recordEntries(
   // Streak bookkeeping (with streak-freeze protection).
   next = applyStreakUpdate(next, date);
 
-  next = {
-    ...next,
-    sessions: [
-      ...next.sessions,
-      { date, exerciseIds: entries.map((entry) => entry.exerciseId), xpEarned, completed: true },
-    ].slice(-120),
-  };
+  if (appendSession) {
+    next = {
+      ...next,
+      sessions: [
+        ...next.sessions,
+        { date, exerciseIds: entries.map((entry) => entry.exerciseId), xpEarned, completed: true },
+      ].slice(-120),
+    };
+  }
 
   return { progress: next, xpEarned, masteredExerciseIds, unlockedBadgeIds };
 }

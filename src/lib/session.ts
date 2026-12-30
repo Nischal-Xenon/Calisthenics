@@ -271,6 +271,92 @@ export function buildCommitEntries(
     .filter((entry) => entry.log.sets > 0);
 }
 
+export interface SplitCommitEntries {
+  /** Exercises whose required sets were fully logged — these may earn XP. */
+  completed: { exerciseId: string; log: SetLog }[];
+  /** Exercises with partial work — saved locally, but never worth XP. */
+  partial: { exerciseId: string; log: SetLog }[];
+}
+
+/**
+ * True when the logged work for an exercise counts as "completed".
+ *
+ * Two things are checked:
+ *
+ * 1. The athlete really performed the number of sets that was assigned —
+ *    this is the guard that stops an early-ended session from ever being
+ *    worth a full one.
+ * 2. The best set reached the assigned reps/hold target *or* the exercise's
+ *    own `mastery_criteria`. Both are accepted so a raised personal target
+ *    ("Increase Reps") never wipes out the XP for work that was genuinely
+ *    done.
+ *
+ * The *assigned* targets are used rather than the raw criteria for the set
+ * count, because a profile in `under18Mode` is assigned gentler sets — grading
+ * those against the adult criteria would mean the session could never be
+ * "completed".
+ */
+function hitsAssignedWork(
+  entry: SessionPlanEntry,
+  exercise: Exercise,
+  log: SetLog
+): boolean {
+  if (log.sets < entry.targetSets) return false;
+
+  const criteria = exercise.mastery_criteria;
+
+  if (entry.targetReps !== null || criteria.reps !== null) {
+    const target = entry.targetReps ?? criteria.reps ?? 0;
+    const criteriaTarget = criteria.reps ?? 0;
+    const reached =
+      log.reps !== null && (log.reps >= target || log.reps >= criteriaTarget);
+    if (!reached) return false;
+  }
+
+  if (entry.targetHoldSeconds !== null || criteria.hold_seconds !== null) {
+    const target = entry.targetHoldSeconds ?? criteria.hold_seconds ?? 0;
+    const criteriaTarget = criteria.hold_seconds ?? 0;
+    const reached =
+      log.holdSeconds !== null &&
+      (log.holdSeconds >= target || log.holdSeconds >= criteriaTarget);
+    if (!reached) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Splits the logged work into "fully completed" and "partially done".
+ *
+ * Only the completed bucket may earn XP, so ending a session early can never
+ * hand out the XP of a session that was never finished.
+ */
+export function splitCommitEntries(
+  loggedSets: LoggedSet[],
+  plan: SessionPlan
+): SplitCommitEntries {
+  const completed: { exerciseId: string; log: SetLog }[] = [];
+  const partial: { exerciseId: string; log: SetLog }[] = [];
+
+  for (const entry of buildCommitEntries(loggedSets, plan)) {
+    const planEntry = plan.main.find(
+      (item) => item.exerciseId === entry.exerciseId
+    );
+    const exercise = getExerciseById(entry.exerciseId);
+    if (!planEntry || !exercise) {
+      partial.push(entry);
+      continue;
+    }
+    if (hitsAssignedWork(planEntry, exercise, entry.log)) {
+      completed.push(entry);
+    } else {
+      partial.push(entry);
+    }
+  }
+
+  return { completed, partial };
+}
+
 /** Totals shown on the summary screen. */
 export interface SessionTotals {
   durationSeconds: number;
