@@ -28,6 +28,10 @@ Everything the app decides — workout assignment, prerequisite pathing, XP, lev
 - **Searchable locale pickers** — the onboarding wizard picks the country and the timezone from searchable modal sheets (flag + full name + ISO code, IANA zone + live UTC offset) instead of free-text fields. "Use Device Timezone" reads `Intl.DateTimeFormat().resolvedOptions().timeZone` (no GPS), and "Use Approximate Location for Country" asks for explicit consent before a single coarse `expo-location` fix that is reverse-geocoded to an ISO country code — the coordinates are never stored.
 - **Server-side exercise catalog** — `public.exercises` in Supabase is the source of truth for the catalog. The app syncs it in the background and keeps a local fallback so it stays usable offline.
 - **Online-gated progression** — today's assigned workout runs 100% offline from the assigned cache, while "Move to Next Level", "Try Next Level" and "Change Aim" fetch the newly assigned node from the server. When the server cannot be reached nothing is unlocked: the athlete sees "Connect to the internet to load your next level." with a Retry button.
+- **Sign-out that always works** — signing out attempts `supabase.auth.signOut()` in a try/catch, ignores offline/unconfigured errors, clears and persists the local-preview flag, clears the active session, resets auth state immediately and routes to `/auth`. In Local Preview the profile button reads "Exit Local Preview / Sign Out".
+- **Unclipped session header** — the guided player keeps its top controls and the phase bar in a fixed, non-scrolling block with its own bottom padding and a hairline border; the scrolling content below starts at `paddingTop: 16` and exercise headings wrap to two lines.
+- **Room-readable timer** — the session countdown is a 88px tabular-numeral readout wrapped in an SVG progress ring: cyan for rest, green for holds, violet for the cool-down, and amber for the final five seconds. The −15s / +15s / Skip controls sit comfortably spaced beneath it.
+- **Readable 2D mannequin** — the figure is ~25% larger with rounded capsule limbs, distinct near/far-side shading and a visible floor line. Squat-style movements pin the ankle so the feet stay flat while the hips hinge backwards and the knees travel forwards; assisted squats put a box behind the hips, wall work puts the wall on the facing edge, and hangs anchor the bar overhead at hand-grip height.
 
 ## Getting started
 
@@ -105,7 +109,9 @@ Writes land in AsyncStorage immediately and are synced to Supabase in the backgr
 
 1. `server` — the catalog fetched from `public.exercises` (the source of truth).
 2. `cache` — the last snapshot written to AsyncStorage under `calisthenics.exerciseCatalog.v1`.
-3. `local` — the bundled fallback copy (`src/data/exercises.json`), used in Local Preview and before the first successful sync.
+3. `local` — the small bundled starter subset (`src/data/starterCatalog.ts`, 9 root exercises), used in Local Preview and before the first successful sync.
+
+The full 22-exercise reference catalog is **not** bundled into the client. It lives at `supabase/data/exercises.seed.json` and is only used to generate the SQL seed, so the app binary never ships the whole dataset.
 
 On top of that an **assigned-only cache** is written under `calisthenics.assignedExercises.v1`. It holds exactly what the athlete needs today: the mandatory warm-up block, the active main DAG frontier and their `joint_friendly_alt_ids`. Today's session therefore runs completely offline from that cache.
 
@@ -133,10 +139,12 @@ app/                    expo-router screens
   session.tsx           Guided Session Player (warm-up → main → cool-down → summary)
   exercise/[id].tsx     read-only form reference (no XP-granting actions)
 src/
-  data/                 bundled exercise dataset + typed accessors
+  data/                 starter subset + typed accessors
                          + cooldown.ts (typed cool-down routine constant)
                          + countries.ts / timezones.ts (locale picker data)
                          + exerciseTypes.ts (pure types) + exerciseStore.ts (hybrid catalog)
+                         + starterCatalog.ts (bundled 9-exercise fallback)
+                         + exerciseStore.types.ts (assigned-cache types)
   lib/                  progress/DAG engine, supabase client, sync, hashing, badges,
                          steps engine, leaderboard/friends, session.ts (plan + state)
   state/AppState.tsx    app state, persistence, background sync
@@ -147,8 +155,17 @@ supabase/schema.sql     base tables, RLS policies, triggers
 supabase/migrations_v4_leaderboards.sql   friends, step logs, leaderboard RPCs
 supabase/migrations_v5_exercises.sql      server-side exercise catalog (read-only RLS)
 supabase/seed_exercises.sql              upsert seed for all 22 exercises
-scripts/generate_exercise_seed.ts        regenerates the seed from exercises.json
+supabase/data/exercises.seed.json        full reference catalog (never imported by the client)
+scripts/generate_exercise_seed.ts        regenerates the seed from exercises.seed.json
+scripts/generate_starter_subset.ts      regenerates the bundled starter subset
+scripts/render-poses.ts                 renders every exercise pose to scripts/out/*.svg
 ```
+
+`bun run scripts/render-poses.ts` writes one SVG pose sheet per exercise into
+`scripts/out/` (git-ignored). The sheets are the fastest way to check the
+mannequin geometry — the assisted squat, split squat, wall push-up, incline
+push-up, wall slide, incline row, dead hang, scapular pull and tibialis raise
+all carry props that are placed against the figure.
 
 ## Guided session
 
