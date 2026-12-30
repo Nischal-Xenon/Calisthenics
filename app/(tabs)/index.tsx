@@ -30,8 +30,9 @@ import {
   GoalId,
   getGoal,
   levelFromXp,
-  levelToGrade,
 } from '../../src/lib/progress';
+import { levelToRank, xpLevelToUserRank } from '../../src/lib/ranks';
+import { withAlpha } from '../../src/lib/badges';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
@@ -54,6 +55,7 @@ export default function TodayScreen() {
   const [swapped, setSwapped] = useState<Record<string, string>>({});
 
   const level = useMemo(() => levelFromXp(progress.totalXp), [progress.totalXp]);
+  const playerRank = useMemo(() => xpLevelToUserRank(level.level), [level.level]);
   const goal = getGoal(profile.activeGoal);
   const featured = assigned.main[0] ?? assigned.warmup[0];
 
@@ -93,6 +95,9 @@ export default function TodayScreen() {
       ? (assigned.all.find((entry) => entry.exercise.exercise_id === swappedTo)?.exercise ?? null)
       : null;
     const displayName = alternative ? alternative.name : item.exercise.name;
+    const exerciseRank = levelToRank(
+      (alternative ?? item.exercise).level
+    );
     const target = alternative
       ? `${alternative.mastery_criteria.sets} × ${
           alternative.mastery_criteria.reps ?? `${alternative.mastery_criteria.hold_seconds}s`
@@ -112,10 +117,19 @@ export default function TodayScreen() {
           </View>
           <View style={styles.assignedInfo}>
             <Text style={styles.assignedName}>{displayName}</Text>
-            <Text style={styles.assignedMeta}>
-              {target} · {TRACK_LABELS[item.exercise.movement_pattern]} ·{' '}
-              {item.exercise.base_xp} XP
-            </Text>
+            <View style={styles.assignedMetaRow}>
+              <Text style={styles.assignedMeta}>
+                {target} · {TRACK_LABELS[item.exercise.movement_pattern]} ·{' '}
+                {item.exercise.base_xp} XP
+              </Text>
+              <View
+                style={[styles.assignedRank, { borderColor: exerciseRank.color }]}
+              >
+                <Text style={[styles.assignedRankText, { color: exerciseRank.color }]}>
+                  {exerciseRank.label}
+                </Text>
+              </View>
+            </View>
           </View>
           <Target size={16} color={colors.textFaint} />
         </Pressable>
@@ -168,8 +182,15 @@ export default function TodayScreen() {
               <Text style={styles.aimLabel}>ACTIVE AIM</Text>
               <Text style={styles.aimName}>{goal.label}</Text>
             </View>
-            <View style={styles.gradeBadge}>
-              <Text style={styles.gradeText}>{level.grade}</Text>
+            <View
+              style={[
+                styles.rankBadge,
+                { borderColor: playerRank.color, backgroundColor: withAlpha(playerRank.color, 0.14) },
+              ]}
+            >
+              <Text style={[styles.rankText, { color: playerRank.color }]}>
+                {playerRank.label}
+              </Text>
             </View>
           </View>
 
@@ -183,7 +204,7 @@ export default function TodayScreen() {
           <ProgressBar value={level.xpIntoLevel / Math.max(1, level.xpForLevel)} />
           <Text style={styles.xpHint}>
             {Math.max(0, level.xpForLevel - level.xpIntoLevel)} XP to Level {level.level + 1} ·
-            Grade {levelToGrade(level.level + 1)}
+            Rank {xpLevelToUserRank(level.level + 1).label}
           </Text>
 
           <PrimaryButton
@@ -217,6 +238,26 @@ export default function TodayScreen() {
                   {featured.targetReps ?? `${featured.targetHoldSeconds ?? 0}s hold`} ·{' '}
                   {TRACK_LABELS[featured.exercise.movement_pattern]}
                 </Text>
+                <View style={styles.featuredRankRow}>
+                  <View
+                    style={[
+                      styles.assignedRank,
+                      { borderColor: levelToRank(featured.exercise.level).color },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.assignedRankText,
+                        { color: levelToRank(featured.exercise.level).color },
+                      ]}
+                    >
+                      {levelToRank(featured.exercise.level).label}
+                    </Text>
+                  </View>
+                  <Text style={styles.featuredMeta}>
+                    {levelToRank(featured.exercise.level).title}
+                  </Text>
+                </View>
               </View>
               <ExerciseMannequin
                 animation={featured.exercise.animation}
@@ -306,7 +347,7 @@ export default function TodayScreen() {
         <View style={styles.trendingRow}>
           <TrendingUp size={14} color={colors.textFaint} />
           <Text style={styles.trendingText}>
-            Level {level.level} · Grade {level.grade} ·{' '}
+            Level {level.level} · Rank {playerRank.label} ·{' '}
             {Object.values(progress.exerciseProgress).filter((entry) => entry.mastered).length}{' '}
             exercises mastered
           </Text>
@@ -429,20 +470,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginTop: 2,
   },
-  gradeBadge: {
-    width: 46,
-    height: 46,
+  rankBadge: {
+    width: 50,
+    height: 50,
     borderRadius: radius.md,
-    backgroundColor: colors.accentDim,
-    borderWidth: 1,
-    borderColor: colors.accent,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gradeText: {
-    color: colors.accent,
-    fontSize: 19,
-    fontWeight: '800',
+  rankText: {
+    fontSize: 20,
+    fontWeight: '900',
   },
   aimMeta: {
     flexDirection: 'row',
@@ -486,6 +524,12 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 17,
     fontWeight: '700',
+  },
+  featuredRankRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: 2,
   },
   featuredMeta: {
     color: colors.textMuted,
@@ -539,6 +583,22 @@ const styles = StyleSheet.create({
     color: colors.textFaint,
     fontSize: 12,
     marginTop: 2,
+  },
+  assignedMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  assignedRank: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  assignedRankText: {
+    fontSize: 11,
+    fontWeight: '900',
   },
   swapButton: {
     flexDirection: 'row',

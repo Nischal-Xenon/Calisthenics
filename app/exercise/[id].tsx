@@ -36,14 +36,14 @@ import {
   getJointFriendlyAlternatives,
   getPrerequisites,
 } from '../../src/data/exercises';
-import { getBadgeDefinition } from '../../src/lib/badges';
+import { getBadgeDefinition, withAlpha } from '../../src/lib/badges';
 import {
   canTryNextLevel,
   getNextOnPath,
-  levelToGrade,
   meetsMasteryCriteria,
   targetsForProfile,
 } from '../../src/lib/progress';
+import { levelToRank } from '../../src/lib/ranks';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
@@ -153,6 +153,7 @@ export default function ExerciseDetailScreen() {
   const prerequisites = getPrerequisites(exercise);
   const alternatives = getJointFriendlyAlternatives(exercise);
   const badge = getBadgeDefinition(exercise);
+  const rank = levelToRank(exercise.level);
   const targetSets = entry?.currentTargetSets ?? targets?.sets ?? criteria.sets;
   const targetReps = entry?.currentTargetReps ?? targets?.reps ?? criteria.reps;
   const targetHold =
@@ -178,7 +179,11 @@ export default function ExerciseDetailScreen() {
           <Text style={styles.title}>{exercise.name}</Text>
           <View style={styles.badgeRow}>
             <TierBadge tier={exercise.difficulty_tier} />
-            <Badge label={`GRADE ${levelToGrade(exercise.level)}`} tone="info" small />
+            <View style={[styles.rankPill, { borderColor: rank.color, backgroundColor: withAlpha(rank.color, 0.14) }]}>
+              <Text style={[styles.rankPillText, { color: rank.color }]}>
+                {rank.label} · {rank.title}
+              </Text>
+            </View>
             <Badge label={exercise.movement_pattern.replace('_', ' ')} small />
             {mastered ? <Badge label="MASTERED" tone="accent" small /> : null}
           </View>
@@ -458,7 +463,7 @@ export default function ExerciseDetailScreen() {
                     <View style={styles.linkTextWrap}>
                       <Text style={styles.linkText}>{alt.name}</Text>
                       <Text style={styles.linkMeta}>
-                        {alt.level} · {alt.difficulty_tier}
+                        {levelToRank(alt.level).label} · {alt.difficulty_tier}
                         {profile.activePainTags.length > 0 ? ' · adapts to your pain tags' : ''}
                       </Text>
                     </View>
@@ -482,7 +487,9 @@ export default function ExerciseDetailScreen() {
             {celebration ? (
               <View style={styles.celebration}>
                 <Sparkles size={20} color={colors.accent} />
-                <Text style={styles.celebrationTitle}>Badge unlocked!</Text>
+                <Text style={styles.celebrationTitle}>
+                  Badge unlocked — {rank.label} {rank.title}!
+                </Text>
               </View>
             ) : (
               <Text style={styles.modalTitle}>Session logged</Text>
@@ -565,7 +572,7 @@ export default function ExerciseDetailScreen() {
                   <Text style={styles.nextPreviewLabel}>NEXT ON YOUR PATH</Text>
                   <Text style={styles.nextPreviewName}>{nextExercise.name}</Text>
                   <Text style={styles.nextPreviewMeta}>
-                    Grade {levelToGrade(nextExercise.level)} · {nextExercise.base_xp} XP
+                    Rank {levelToRank(nextExercise.level).label} · {nextExercise.base_xp} XP
                   </Text>
                 </View>
               </Pressable>
@@ -679,6 +686,16 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
+  },
+  rankPill: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  rankPillText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   mannequinCard: {
     alignItems: 'center',

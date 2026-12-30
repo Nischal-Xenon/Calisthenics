@@ -24,7 +24,7 @@ import {
 import { ExerciseBadge } from '../../src/components/ExerciseBadge';
 import { Badge, Card, Chip, PrimaryButton, ProgressBar, SectionTitle } from '../../src/components/ui';
 import { ALL_EXERCISES, CONTRAINDICATION_TAGS, EQUIPMENT_OPTIONS } from '../../src/data/exercises';
-import { getAllBadgeDefinitions } from '../../src/lib/badges';
+import { getAllBadgeDefinitions, withAlpha } from '../../src/lib/badges';
 import {
   GOALS,
   GoalId,
@@ -32,27 +32,11 @@ import {
   levelFromXp,
   xpToNextLevel,
 } from '../../src/lib/progress';
+import { RANK_FILTERS, RankFilter, xpLevelToUserRank } from '../../src/lib/ranks';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
 const MAX_SHOWCASE = 6;
-
-const RANKS = [
-  { min: 1, label: 'Novice' },
-  { min: 4, label: 'Apprentice' },
-  { min: 7, label: 'Athlete' },
-  { min: 10, label: 'Specialist' },
-  { min: 13, label: 'Master' },
-  { min: 16, label: 'Grandmaster' },
-];
-
-function rankFor(level: number): string {
-  let label = RANKS[0].label;
-  for (const rank of RANKS) {
-    if (level >= rank.min) label = rank.label;
-  }
-  return label;
-}
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -70,6 +54,8 @@ export default function ProfileScreen() {
   const [editingShowcase, setEditingShowcase] = useState(false);
 
   const level = useMemo(() => levelFromXp(progress.totalXp), [progress.totalXp]);
+  const playerRank = useMemo(() => xpLevelToUserRank(level.level), [level.level]);
+  const [rankFilter, setRankFilter] = useState<RankFilter>('All');
   const levelProgress = level.xpToNext > 0 ? level.xpIntoLevel / level.xpToNext : 0;
 
   const allBadges = useMemo(() => getAllBadgeDefinitions(), []);
@@ -81,6 +67,21 @@ export default function ProfileScreen() {
   const lockedBadges = useMemo(
     () => allBadges.filter((badge) => !earnedBadgeIds.includes(badge.badgeId)),
     [allBadges, earnedBadgeIds]
+  );
+
+  const visibleEarnedBadges = useMemo(
+    () =>
+      rankFilter === 'All'
+        ? earnedBadges
+        : earnedBadges.filter((badge) => badge.rank.letter === rankFilter),
+    [earnedBadges, rankFilter]
+  );
+  const visibleLockedBadges = useMemo(
+    () =>
+      rankFilter === 'All'
+        ? lockedBadges
+        : lockedBadges.filter((badge) => badge.rank.letter === rankFilter),
+    [lockedBadges, rankFilter]
   );
 
   const showcase = useMemo(
@@ -115,6 +116,19 @@ export default function ProfileScreen() {
               {(profile.displayName || 'A').trim().charAt(0).toUpperCase()}
             </Text>
           </View>
+          <View style={styles.rankEmblem}>
+            <View
+              style={[
+                styles.rankEmblemInner,
+                { borderColor: playerRank.color, backgroundColor: withAlpha(playerRank.color, 0.14) },
+              ]}
+            >
+              <Text style={[styles.rankEmblemText, { color: playerRank.color }]}>
+                {playerRank.label}
+              </Text>
+            </View>
+            <Text style={styles.rankEmblemCaption}>{playerRank.title}</Text>
+          </View>
           <View style={styles.identityText}>
             <Text style={styles.name}>{profile.displayName || 'Athlete'}</Text>
             <Text style={styles.handle}>
@@ -122,8 +136,6 @@ export default function ProfileScreen() {
             </Text>
             <View style={styles.badgeRow}>
               <Badge label={`LEVEL ${level.level}`} tone="accent" />
-              <Badge label={`GRADE ${level.grade}`} tone="info" />
-              <Badge label={rankFor(level.level).toUpperCase()} tone="neutral" />
             </View>
           </View>
         </View>
@@ -191,6 +203,9 @@ export default function ProfileScreen() {
                   <Text numberOfLines={1} style={styles.shelfLabel}>
                     {badge.exerciseName}
                   </Text>
+                  <Text style={[styles.shelfRank, { color: badge.rank.color }]}>
+                    {badge.rank.label} · {badge.rank.title}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -202,8 +217,34 @@ export default function ProfileScreen() {
           title="Trophy Case"
           subtitle={`${earnedBadges.length} of ${allBadges.length} medals earned.`}
         />
+        <View style={styles.filterRow}>
+          {RANK_FILTERS.map((filter) => {
+            const active = rankFilter === filter;
+            const tint =
+              filter === 'All'
+                ? colors.accent
+                : allBadges.find((badge) => badge.rank.letter === filter)?.rank.color ??
+                  colors.textMuted;
+            return (
+              <Pressable
+                key={filter}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => setRankFilter(filter)}
+                style={[
+                  styles.filterChip,
+                  active && { borderColor: tint, backgroundColor: withAlpha(tint, 0.14) },
+                ]}
+              >
+                <Text style={[styles.filterChipText, active && { color: tint }]}>
+                  {filter}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
         <Card style={styles.card}>
-          {earnedBadges.length === 0 ? (
+          {visibleEarnedBadges.length === 0 ? (
             <View style={styles.emptyShowcase}>
               <Trophy size={20} color={colors.textFaint} />
               <Text style={styles.emptyShowcaseText}>
@@ -212,7 +253,7 @@ export default function ProfileScreen() {
             </View>
           ) : (
             <View style={styles.trophyGrid}>
-              {earnedBadges.map((badge) => (
+              {visibleEarnedBadges.map((badge) => (
                 <View key={badge.badgeId} style={styles.trophyItem}>
                   <ExerciseBadge badge={badge} size={72} />
                   <Text numberOfLines={1} style={styles.trophyLabel}>
@@ -229,7 +270,7 @@ export default function ProfileScreen() {
           )}
         </Card>
 
-        {lockedBadges.length > 0 ? (
+        {visibleLockedBadges.length > 0 ? (
           <>
             <SectionTitle
               title="Locked Medals"
@@ -237,13 +278,13 @@ export default function ProfileScreen() {
             />
             <Card style={styles.card}>
               <View style={styles.trophyGrid}>
-                {lockedBadges.map((badge) => (
+                {visibleLockedBadges.map((badge) => (
                   <View key={badge.badgeId} style={styles.trophyItem}>
                     <ExerciseBadge badge={badge} size={72} locked />
                     <Text numberOfLines={1} style={styles.trophyLabel}>
                       {badge.exerciseName}
                     </Text>
-                    <Text style={styles.trophyDate}>{badge.grade}</Text>
+                    <Text style={styles.trophyDate}>{badge.rank.label}</Text>
                   </View>
                 ))}
               </View>
@@ -436,7 +477,7 @@ export default function ProfileScreen() {
                           {badge.exerciseName}
                         </Text>
                         <Text style={[styles.trophyDate, pinned && styles.trophyDatePinned]}>
-                          {pinned ? 'PINNED' : badge.grade}
+                          {pinned ? 'PINNED' : badge.rank.label}
                         </Text>
                       </Pressable>
                     );
@@ -475,6 +516,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarText: { color: colors.accent, fontSize: 26, fontWeight: '800' },
+  rankEmblem: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  rankEmblemInner: {
+    width: 58,
+    height: 58,
+    borderRadius: radius.lg,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rankEmblemText: {
+    fontSize: 24,
+    fontWeight: '900',
+  },
+  rankEmblemCaption: {
+    color: colors.textFaint,
+    fontSize: 10,
+    fontWeight: '700',
+  },
   identityText: { flex: 1, gap: 4 },
   name: { color: colors.text, fontSize: 22, fontWeight: '800' },
   handle: { color: colors.textFaint, fontSize: 13 },
@@ -503,6 +565,31 @@ const styles = StyleSheet.create({
   editText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
   shelf: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   shelfItem: { width: 84, alignItems: 'center', gap: 4 },
+  shelfRank: {
+    fontSize: 10,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  filterChip: {
+    minWidth: 42,
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  filterChipText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '800',
+  },
   shelfLabel: { color: colors.textMuted, fontSize: 11, textAlign: 'center' },
   emptyShowcase: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
   emptyShowcaseText: {

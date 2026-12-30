@@ -2,7 +2,7 @@
 
 A deterministic, offline-first calisthenics coach built with Expo SDK 54, React Native 0.81.4 and expo-router.
 
-Everything the app decides — workout assignment, prerequisite pathing, XP, levels, grades, streaks, quests and badges — is computed on-device from the bundled exercise dataset. There are no runtime AI or LLM calls, and no network dependency for core training logic.
+Everything the app decides — workout assignment, prerequisite pathing, XP, levels, ranks, streaks, quests and badges — is computed on-device from the bundled exercise dataset. There are no runtime AI or LLM calls, and no network dependency for core training logic.
 
 ## Features
 
@@ -11,10 +11,10 @@ Everything the app decides — workout assignment, prerequisite pathing, XP, lev
 - **Aim-first assignment** — today's session is derived from the athlete's active aim, equipment, pain tags, PAR-Q+ status and under-18 mode, and always includes the mandatory wrist-prep warm-up.
 - **Prerequisite DAG** — real `prerequisite_ids` are topologically sorted with Kahn's algorithm; there is no hardcoded wrist bypass.
 - **True mastery** — an exercise is mastered only when logged sets, reps or hold seconds meet its `mastery_criteria`.
-- **Canonical progression** — XP-to-next-level follows `round((100 * L^1.5) / 10) * 10` and levels map to grades `A` through `H+`.
+- **Canonical progression** — XP-to-next-level follows `round((100 * L^1.5) / 10) * 10` and levels map to the F → S rank scale (`F`, `F+`, `E` … `S★`).
 - **Completion choices** — after logging a set you can increase reps/hold (capped at 25 reps / 90 s) or move to the next level.
-- **Collectible badges** — every exercise has a deterministic SVG medal; mastering it unlocks the badge, and up to six can be pinned to the profile showcase.
-- **Profile & trophy case** — level, grade, rank, showcase shelf, earned and locked medals, aim, equipment, limitations, PAR-Q+ status.
+- **Collectible badges** — every exercise has a deterministic SVG medal stamped with its F → S rank; mastering it unlocks the badge, and up to six can be pinned to the profile showcase.
+- **Profile & trophy case** — level, overall F → S player rank, showcase shelf, earned and locked medals, aim, equipment, limitations, PAR-Q+ status.
 - **Read-only roadmap** — the Tracks tab shows the skill DAG with mastered, active and locked nodes.
 
 ## Getting started

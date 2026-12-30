@@ -13,7 +13,8 @@ import {
   TRACK_LABELS,
   TRACKS,
 } from '../../src/data/exercises';
-import { getTrackNodes, levelToGrade } from '../../src/lib/progress';
+import { getTrackNodes } from '../../src/lib/progress';
+import { RankInfo } from '../../src/lib/ranks';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
@@ -68,6 +69,18 @@ export default function TracksScreen() {
                     {completed}/{nodes.length} mastered
                   </Text>
                 </View>
+                <View style={styles.trackRankRow}>
+                  {nodes.map((node) => (
+                    <View
+                      key={node.exercise.exercise_id}
+                      style={[styles.rankBadge, { borderColor: node.rank.color }]}
+                    >
+                      <Text style={[styles.rankBadgeText, { color: node.rank.color }]}>
+                        {node.rank.label}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
                 {isOpen ? (
                   <ChevronDown size={20} color={colors.textFaint} />
                 ) : (
@@ -86,7 +99,7 @@ export default function TracksScreen() {
                     <TrackNode
                       key={node.exercise.exercise_id}
                       exercise={node.exercise}
-                      grade={node.grade}
+                      rank={node.rank}
                       status={node.status}
                       index={index}
                       isLast={index === nodes.length - 1}
@@ -105,14 +118,14 @@ export default function TracksScreen() {
 
 function TrackNode({
   exercise,
-  grade,
+  rank,
   status,
   index,
   isLast,
   onPress,
 }: {
   exercise: Exercise;
-  grade: string;
+  rank: RankInfo;
   status: 'mastered' | 'active' | 'locked';
   index: number;
   isLast: boolean;
@@ -144,7 +157,7 @@ function TrackNode({
         onPress={onPress}
         style={({ pressed }) => [styles.nodeBody, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={`${exercise.name}, grade ${grade}, ${status}`}
+        accessibilityLabel={`${exercise.name}, rank ${rank.label}, ${status}`}
       >
         <View style={styles.nodeHeader}>
           <Text
@@ -154,7 +167,9 @@ function TrackNode({
             {exercise.name}
           </Text>
           <View style={styles.nodeBadges}>
-            <Badge label={grade} tone="info" small />
+            <View style={[styles.rankBadge, { borderColor: rank.color }]}>
+              <Text style={[styles.rankBadgeText, { color: rank.color }]}>{rank.label}</Text>
+            </View>
             <TierBadge tier={exercise.difficulty_tier} />
           </View>
         </View>
@@ -231,6 +246,13 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
   },
+  trackRankRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    maxWidth: 140,
+    gap: 4,
+  },
   trackCount: {
     color: colors.textFaint,
     fontSize: 12,
@@ -290,6 +312,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  rankBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  rankBadgeText: {
+    fontSize: 11,
+    fontWeight: '900',
   },
   statusRow: {
     flexDirection: 'row',

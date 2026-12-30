@@ -5,10 +5,14 @@ import {
   getExerciseById,
 } from '../data/exercises';
 import { sha256 } from './hash';
+import { RankInfo, levelToRank } from './ranks';
 
 /**
  * A collectible badge is derived deterministically from the exercise it
  * represents — no image assets, no manual curation, no network lookup.
+ *
+ * The visual style comes from the exercise's F → S rank, so the medal colour
+ * always matches the rank shown everywhere else in the app.
  */
 export interface BadgeDefinition {
   /** Stable identifier persisted in `user_badges.badge_id`. */
@@ -16,8 +20,9 @@ export interface BadgeDefinition {
   exerciseId: string;
   exerciseName: string;
   movementPattern: string;
-  /** A–H+ grade derived from the exercise level. */
-  grade: string;
+  /** The F → S rank derived from the exercise level. */
+  rank: RankInfo;
+  /** Difficulty tier, retained for the tier chip in the UI. */
   tier: DifficultyTier;
   /** Deterministic hue seed used to vary the medal artwork. */
   seed: number;
@@ -34,66 +39,26 @@ export interface BadgeStyle {
 }
 
 /**
- * Tier palette. Each tier pairs a vivid metal with a darker rim so the medal
- * still reads on the dark app background.
+ * Derives the medal palette from a rank colour. The rim uses the same rank
+ * colour so the medal always matches the rank shown elsewhere in the app.
  */
-export const BADGE_TIER_STYLES: Record<DifficultyTier, BadgeStyle> = {
-  easy: {
-    primary: '#22C55E',
-    secondary: '#14532D',
-    rim: '#4ADE80',
-    glow: '#22C55E',
-    label: 'Emerald',
-  },
-  medium: {
-    primary: '#38BDF8',
-    secondary: '#0C2A3D',
-    rim: '#7DD3FC',
-    glow: '#38BDF8',
-    label: 'Cobalt',
-  },
-  hard: {
-    primary: '#F59E0B',
-    secondary: '#3B2A0C',
-    rim: '#FCD34D',
-    glow: '#F59E0B',
-    label: 'Amber',
-  },
-  elite: {
-    primary: '#A855F7',
-    secondary: '#2E1065',
-    rim: '#D8B4FE',
-    glow: '#A855F7',
-    label: 'Violet',
-  },
-};
+export function getBadgeStyle(rank: RankInfo): BadgeStyle {
+  return {
+    primary: rank.color,
+    secondary: withAlpha(rank.color, 0.18),
+    rim: rank.color,
+    glow: rank.color,
+    label: rank.label,
+  };
+}
 
-const GRADE_TABLE: Record<number, string> = {
-  1: 'A',
-  2: 'A+',
-  3: 'B',
-  4: 'B+',
-  5: 'C',
-  6: 'C+',
-  7: 'D',
-  8: 'D+',
-  9: 'E',
-  10: 'E+',
-  11: 'F',
-  12: 'F+',
-  13: 'G',
-  14: 'G+',
-  15: 'H',
-  16: 'H+',
-};
-
-/**
- * Maps an internal level number onto its A–H+ grade.
- * Levels outside the table clamp to the nearest defined grade.
- */
-export function levelToGrade(level: number): string {
-  const clamped = Math.max(1, Math.min(16, Math.round(level)));
-  return GRADE_TABLE[clamped];
+/** Converts a `#RRGGBB` hex colour into an `rgba(...)` string. */
+export function withAlpha(hex: string, alpha: number): string {
+  const value = hex.replace('#', '');
+  const r = Number.parseInt(value.slice(0, 2), 16);
+  const g = Number.parseInt(value.slice(2, 4), 16);
+  const b = Number.parseInt(value.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 const badgeCache = new Map<string, BadgeDefinition>();
@@ -103,13 +68,13 @@ export function getBadgeDefinition(exercise: Exercise): BadgeDefinition {
   const cached = badgeCache.get(exercise.exercise_id);
   if (cached) return cached;
 
-  const grade = levelToGrade(exercise.level);
+  const rank = levelToRank(exercise.level);
   const digest = sha256(
     [
       exercise.exercise_id,
       exercise.name,
       exercise.movement_pattern,
-      grade,
+      rank.label,
       exercise.difficulty_tier,
     ].join('|')
   );
@@ -119,10 +84,10 @@ export function getBadgeDefinition(exercise: Exercise): BadgeDefinition {
     exerciseId: exercise.exercise_id,
     exerciseName: exercise.name,
     movementPattern: exercise.movement_pattern,
-    grade,
+    rank,
     tier: exercise.difficulty_tier,
     seed: Number.parseInt(digest.slice(0, 8), 16) >>> 0,
-    title: `${exercise.name} ${grade}`,
+    title: `${exercise.name} ${rank.label}`,
   };
 
   badgeCache.set(exercise.exercise_id, definition);
@@ -138,8 +103,4 @@ export function getBadgeById(badgeId: string): BadgeDefinition | undefined {
 /** Every badge that exists in the database, in stable exercise order. */
 export function getAllBadgeDefinitions(): BadgeDefinition[] {
   return ALL_EXERCISES.map((exercise) => getBadgeDefinition(exercise));
-}
-
-export function getBadgeStyle(tier: DifficultyTier): BadgeStyle {
-  return BADGE_TIER_STYLES[tier] ?? BADGE_TIER_STYLES.easy;
 }

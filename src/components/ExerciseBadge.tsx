@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Svg, {
   Circle,
   Defs,
@@ -8,6 +8,7 @@ import Svg, {
   Path,
   Polygon,
   Stop,
+  Text as SvgText,
 } from 'react-native-svg';
 
 import { BadgeDefinition, getBadgeStyle } from '../lib/badges';
@@ -17,8 +18,8 @@ export interface ExerciseBadgeProps {
   size?: number;
   /** Locked badges render as dimmed silhouettes. */
   locked?: boolean;
-  /** Shows the grade letter in the centre of the medal. */
-  showGrade?: boolean;
+  /** Shows the rank label stamped inside the medal. */
+  showRank?: boolean;
 }
 
 const HEX_RADIUS_RATIO = 0.46;
@@ -47,9 +48,9 @@ export function ExerciseBadge({
   badge,
   size = 84,
   locked = false,
-  showGrade = true,
+  showRank = true,
 }: ExerciseBadgeProps) {
-  const style = getBadgeStyle(badge.tier);
+  const style = getBadgeStyle(badge.rank);
   const gradientId = `badgeGrad_${badge.badgeId}`;
   const rimId = `badgeRim_${badge.badgeId}`;
 
@@ -120,23 +121,21 @@ export function ExerciseBadge({
           opacity={locked ? 0.3 : 0.9}
         />
 
-      </Svg>
-
-      {showGrade ? (
-        <View style={styles.gradeBadge} pointerEvents="none">
-          <Text
-            style={[
-              styles.gradeText,
-              {
-                color: locked ? '#5C6980' : style.rim,
-                fontSize: Math.max(9, size * 0.16),
-              },
-            ]}
+        {/* Rank label stamped inside the medal */}
+        {showRank ? (
+          <SvgText
+            x={geometry.cx}
+            y={geometry.cy + 8}
+            fill={locked ? '#5C6980' : '#0B0F17'}
+            fontSize={badge.rank.label.length > 1 ? 22 : 28}
+            fontWeight="900"
+            textAnchor="middle"
+            opacity={locked ? 0.6 : 0.95}
           >
-            {badge.grade}
-          </Text>
-        </View>
-      ) : null}
+            {badge.rank.label}
+          </SvgText>
+        ) : null}
+      </Svg>
     </View>
   );
 }
@@ -145,20 +144,5 @@ const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  gradeBadge: {
-    position: 'absolute',
-    bottom: 2,
-    alignSelf: 'center',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 999,
-    backgroundColor: '#0B0F17',
-    borderWidth: 1,
-    borderColor: '#232E42',
-  },
-  gradeText: {
-    fontWeight: '800',
-    letterSpacing: 0.5,
   },
 });

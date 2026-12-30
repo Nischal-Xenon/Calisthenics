@@ -7,10 +7,9 @@ import {
   getExerciseById,
   getExercisesByPattern,
 } from '../data/exercises';
-import { getBadgeDefinition, levelToGrade } from './badges';
+import { getBadgeDefinition } from './badges';
 import { seedFromString, seededRandom } from './hash';
-
-export { levelToGrade };
+import { RankInfo, levelToRank, xpLevelToUserRank } from './ranks';
 
 /* ------------------------------------------------------------------ */
 /* Goals                                                               */
@@ -236,7 +235,8 @@ export interface LevelInfo {
   xpForLevel: number;
   xpToNext: number;
   totalXp: number;
-  grade: string;
+  /** Overall player rank, derived from the XP level. */
+  rank: RankInfo;
 }
 
 /** Derives the athlete's level from their canonical total XP. */
@@ -257,7 +257,7 @@ export function levelFromXp(totalXp: number): LevelInfo {
     xpForLevel: required,
     xpToNext: required,
     totalXp: Math.max(0, Math.floor(totalXp)),
-    grade: levelToGrade(level),
+    rank: xpLevelToUserRank(level),
   };
 }
 
@@ -1139,7 +1139,8 @@ export function getTrackCompletion(
 export interface TrackNode {
   exercise: Exercise;
   status: 'mastered' | 'active' | 'locked';
-  grade: string;
+  /** The F → S rank of this exercise. */
+  rank: RankInfo;
 }
 
 export function getTrackNodes(
@@ -1156,6 +1157,6 @@ export function getTrackNodes(
       : prerequisitesMet
         ? 'active'
         : 'locked';
-    return { exercise, status, grade: levelToGrade(exercise.level) };
+    return { exercise, status, rank: levelToRank(exercise.level) };
   });
 }
