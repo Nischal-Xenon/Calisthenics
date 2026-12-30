@@ -8,7 +8,6 @@ import { Badge, Card, ProgressBar, TierBadge } from '../../src/components/ui';
 import {
   Exercise,
   getExerciseById,
-  getExercisesByPattern,
   MovementPattern,
   TRACK_LABELS,
   TRACKS,
@@ -170,6 +169,7 @@ function TrackNode({
             <View style={[styles.rankBadge, { borderColor: rank.color }]}>
               <Text style={[styles.rankBadgeText, { color: rank.color }]}>{rank.label}</Text>
             </View>
+            <Text style={styles.rankTitle}>{rank.title}</Text>
             <TierBadge tier={exercise.difficulty_tier} />
           </View>
         </View>
@@ -322,6 +322,11 @@ const styles = StyleSheet.create({
   rankBadgeText: {
     fontSize: 11,
     fontWeight: '900',
+  },
+  rankTitle: {
+    color: colors.textFaint,
+    fontSize: 10,
+    fontWeight: '700',
   },
   statusRow: {
     flexDirection: 'row',

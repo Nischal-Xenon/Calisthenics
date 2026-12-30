@@ -80,6 +80,15 @@ export function xpLevelToUserRank(userLevel: number): RankInfo {
   return rank;
 }
 
+/**
+ * The canonical colour for a rank family letter (F, E, D, C, B, A, S).
+ * Returns `null` for unknown letters.
+ */
+export function rankColorForLetter(letter: string): string | null {
+  const match = Object.values(EXERCISE_RANKS).find((rank) => rank.letter === letter);
+  return match ? match.color : null;
+}
+
 /** The rank families used by the badge filter, in ascending order. */
 export const RANK_FILTERS = ['All', 'F', 'E', 'D', 'C', 'B', 'A', 'S'] as const;
 

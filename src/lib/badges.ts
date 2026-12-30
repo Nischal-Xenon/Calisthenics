@@ -45,11 +45,39 @@ export interface BadgeStyle {
 export function getBadgeStyle(rank: RankInfo): BadgeStyle {
   return {
     primary: rank.color,
-    secondary: withAlpha(rank.color, 0.18),
-    rim: rank.color,
+    secondary: darken(rank.color, 0.55),
+    rim: lighten(rank.color, 0.25),
     glow: rank.color,
     label: rank.label,
   };
+}
+
+/** Converts a `#RRGGBB` hex colour into its RGB channels. */
+function toRgb(hex: string): { r: number; g: number; b: number } {
+  const value = hex.replace('#', '');
+  return {
+    r: Number.parseInt(value.slice(0, 2), 16),
+    g: Number.parseInt(value.slice(2, 4), 16),
+    b: Number.parseInt(value.slice(4, 6), 16),
+  };
+}
+
+/** Mixes a hex colour towards black by `amount` (0–1). */
+export function darken(hex: string, amount: number): string {
+  const { r, g, b } = toRgb(hex);
+  const mix = (channel: number) => Math.round(channel * (1 - amount));
+  return `#${[mix(r), mix(g), mix(b)]
+    .map((channel) => channel.toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+/** Mixes a hex colour towards white by `amount` (0–1). */
+export function lighten(hex: string, amount: number): string {
+  const { r, g, b } = toRgb(hex);
+  const mix = (channel: number) => Math.round(channel + (255 - channel) * amount);
+  return `#${[mix(r), mix(g), mix(b)]
+    .map((channel) => channel.toString(16).padStart(2, '0'))
+    .join('')}`;
 }
 
 /** Converts a `#RRGGBB` hex colour into an `rgba(...)` string. */

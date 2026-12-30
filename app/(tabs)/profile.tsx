@@ -32,7 +32,12 @@ import {
   levelFromXp,
   xpToNextLevel,
 } from '../../src/lib/progress';
-import { RANK_FILTERS, RankFilter, xpLevelToUserRank } from '../../src/lib/ranks';
+import {
+  RANK_FILTERS,
+  RankFilter,
+  rankColorForLetter,
+  xpLevelToUserRank,
+} from '../../src/lib/ranks';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
@@ -223,8 +228,7 @@ export default function ProfileScreen() {
             const tint =
               filter === 'All'
                 ? colors.accent
-                : allBadges.find((badge) => badge.rank.letter === filter)?.rank.color ??
-                  colors.textMuted;
+                : rankColorForLetter(filter) ?? colors.textMuted;
             return (
               <Pressable
                 key={filter}
