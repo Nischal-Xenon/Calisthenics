@@ -21,6 +21,7 @@ import {
   getSupabaseUrl,
   isSupabaseConfigured,
 } from '../lib/supabase';
+import { DEFAULT_NETWORK_TIMEOUT_MS, withTimeout } from '../lib/timeout';
 
 /**
  * The hybrid exercise store.
@@ -309,65 +310,83 @@ export function hydrateExerciseStore(): Promise<CatalogState> {
   if (hydration) return hydration;
 
   hydration = (async () => {
-    const raw = await readJson<CachedAssignedSession | Exercise[] | null>(
+    try {
+      return await readAssignedCache();
+    } catch {
+      // The disk read must never be the reason the app fails to start.
+      patchCatalogState({
+        exercises: FALLBACK_EXERCISES,
+        source: 'local',
+        hydrated: true,
+      });
+      emit();
+      return state;
+    }
+  })();
+
+  return hydration;
+}
+
+/**
+ * Reads the assigned cache from disk and rebuilds the catalog state.
+ */
+async function readAssignedCache(): Promise<CatalogState> {
+  const raw = await readJson<CachedAssignedSession | Exercise[] | null>(
       localStore,
       ASSIGNED_EXERCISE_CACHE_KEY,
       null
     );
 
-    let entries: CachedAssignedEntry[] = [];
-    let alternatives: Exercise[] = [];
+  let entries: CachedAssignedEntry[] = [];
+  let alternatives: Exercise[] = [];
 
-    if (Array.isArray(raw)) {
-      // Legacy shape: a flat list of assigned exercises.
-      entries = raw
-        .filter((exercise) => exercise && typeof exercise.exercise_id === 'string')
-        .map((exercise) => ({
-          exercise,
-          kind: 'main' as const,
-          targetSets: exercise.mastery_criteria?.sets ?? 3,
-          targetReps: exercise.mastery_criteria?.reps ?? null,
-          targetHoldSeconds: exercise.mastery_criteria?.hold_seconds ?? null,
-          xp: exercise.base_xp ?? 0,
-        }));
-    } else if (raw && Array.isArray(raw.entries)) {
-      entries = raw.entries.filter((entry) => entry?.exercise?.exercise_id);
-      alternatives = Array.isArray(raw.alternatives) ? raw.alternatives : [];
-    }
+  if (Array.isArray(raw)) {
+    // Legacy shape: a flat list of assigned exercises.
+    entries = raw
+      .filter((exercise) => exercise && typeof exercise.exercise_id === 'string')
+      .map((exercise) => ({
+        exercise,
+        kind: 'main' as const,
+        targetSets: exercise.mastery_criteria?.sets ?? 3,
+        targetReps: exercise.mastery_criteria?.reps ?? null,
+        targetHoldSeconds: exercise.mastery_criteria?.hold_seconds ?? null,
+        xp: exercise.base_xp ?? 0,
+      }));
+  } else if (raw && Array.isArray(raw.entries)) {
+    entries = raw.entries.filter((entry) => entry?.exercise?.exercise_id);
+    alternatives = Array.isArray(raw.alternatives) ? raw.alternatives : [];
+  }
 
-    const assignedExercises = [
-      ...entries.map((entry) => entry.exercise),
-      ...alternatives,
-    ].filter((exercise) => exercise && typeof exercise.exercise_id === 'string');
+  const assignedExercises = [
+    ...entries.map((entry) => entry.exercise),
+    ...alternatives,
+  ].filter((exercise) => exercise && typeof exercise.exercise_id === 'string');
 
-    const merged = new Map<string, Exercise>();
-    // The bundled starter subset is the base layer so the app is never empty;
-    // the cached assigned exercises overlay it with the athlete's own workout.
-    for (const exercise of FALLBACK_EXERCISES) merged.set(exercise.exercise_id, exercise);
-    for (const exercise of assignedExercises) merged.set(exercise.exercise_id, exercise);
+  const merged = new Map<string, Exercise>();
+  // The bundled starter subset is the base layer so the app is never empty;
+  // the cached assigned exercises overlay it with the athlete's own workout.
+  for (const exercise of FALLBACK_EXERCISES) merged.set(exercise.exercise_id, exercise);
+  for (const exercise of assignedExercises) merged.set(exercise.exercise_id, exercise);
 
-    const cachedSession: CachedAssignedSession | null =
-      entries.length > 0
-        ? {
-            dateKey: Array.isArray(raw) ? '' : (raw?.dateKey ?? ''),
-            entries,
-            alternatives,
-          }
-        : null;
+  const cachedSession: CachedAssignedSession | null =
+    entries.length > 0
+      ? {
+          dateKey: Array.isArray(raw) ? '' : (raw?.dateKey ?? ''),
+          entries,
+          alternatives,
+        }
+      : null;
 
-    patchCatalogState({
-      assigned: assignedExercises,
-      cachedSession,
-      exercises: Array.from(merged.values()),
-      source: assignedExercises.length > 0 ? 'cache' : 'local',
-      hydrated: true,
-    });
+  patchCatalogState({
+    assigned: assignedExercises,
+    cachedSession,
+    exercises: Array.from(merged.values()),
+    source: assignedExercises.length > 0 ? 'cache' : 'local',
+    hydrated: true,
+  });
 
-    emit();
-    return state;
-  })();
-
-  return hydration;
+  emit();
+  return state;
 }
 
 /**
@@ -379,7 +398,17 @@ export async function refreshCatalogFromServer(): Promise<boolean> {
   if (!supabase) return false;
 
   try {
-    const { data, error } = await supabase.from('exercises').select(EXERCISE_COLUMNS);
+    // The catalog table may not exist yet (the v5 migration has not been
+    // applied) and the request may never answer on a flaky connection, so
+    // the read is time-boxed: a hang must never block start-up.
+    const { data, error } = await withTimeout(
+      supabase.from('exercises').select(EXERCISE_COLUMNS),
+      DEFAULT_NETWORK_TIMEOUT_MS,
+      { data: null, error: { code: 'TIMEOUT', message: 'catalog request timed out' } } as {
+        data: ExerciseRow[] | null;
+        error: { code: string; message: string } | null;
+      }
+    );
 
     if (error) {
       // A row-level-security refusal simply means nobody is signed in yet —
@@ -419,10 +448,11 @@ export async function fetchExercisesByIds(ids: string[]): Promise<Exercise[]> {
   const supabase = getSupabase();
   if (!supabase || ids.length === 0) return [];
 
-  const { data, error } = await supabase
-    .from('exercises')
-    .select(EXERCISE_COLUMNS)
-    .in('exercise_id', ids);
+  const { data, error } = await withTimeout(
+    supabase.from('exercises').select(EXERCISE_COLUMNS).in('exercise_id', ids),
+    DEFAULT_NETWORK_TIMEOUT_MS,
+    { data: null, error: null } as { data: ExerciseRow[] | null; error: null }
+  );
 
   if (error || !data) return [];
   return (data as ExerciseRow[]).map(rowToExercise);
@@ -439,11 +469,18 @@ export async function fetchNextLevelFromServer(
   const supabase = getSupabase();
   if (!supabase) return null;
 
-  const { data, error } = await supabase
-    .from('exercises')
-    .select(EXERCISE_COLUMNS)
-    .contains('prerequisite_ids', [exerciseId])
-    .order('level', { ascending: true });
+  const { data, error } = await withTimeout(
+    supabase
+      .from('exercises')
+      .select(EXERCISE_COLUMNS)
+      .contains('prerequisite_ids', [exerciseId])
+      .order('level', { ascending: true }),
+    DEFAULT_NETWORK_TIMEOUT_MS,
+    { data: null, error: { code: 'TIMEOUT', message: 'next level request timed out' } } as {
+      data: ExerciseRow[] | null;
+      error: { code: string; message: string } | null;
+    }
+  );
 
   if (error) {
     // The caller must not silently assume there is no next level — a failed
@@ -486,12 +523,17 @@ export async function probeServer(): Promise<boolean> {
   if (!url) return false;
 
   try {
-    // Any HTTP answer (even a 401) proves the server is reachable.
-    await fetch(`${url.replace(/\/+$/, '')}/rest/v1/`, {
-      method: 'GET',
-      headers: { apikey: getSupabaseAnonKey() ?? '' },
-    });
-    return true;
+    // Any HTTP answer (even a 401) proves the server is reachable. A timeout
+    // means the opposite, so the timed-out case must not report success.
+    const response = await withTimeout(
+      fetch(`${url.replace(/\/+$/, '')}/rest/v1/`, {
+        method: 'GET',
+        headers: { apikey: getSupabaseAnonKey() ?? '' },
+      }),
+      DEFAULT_NETWORK_TIMEOUT_MS,
+      null
+    );
+    return response !== null;
   } catch {
     return false;
   }
@@ -532,7 +574,13 @@ export async function checkServerAccess(): Promise<ServerAccess> {
   // The server answers, but the catalog table may still be missing.
   const supabase = getSupabase();
   if (supabase) {
-    const { error } = await supabase.from('exercises').select('exercise_id').limit(1);
+    const { error } = await withTimeout(
+      supabase.from('exercises').select('exercise_id').limit(1),
+      DEFAULT_NETWORK_TIMEOUT_MS,
+      { error: { code: 'TIMEOUT', message: 'catalog probe timed out' } } as {
+        error: { code: string; message: string } | null;
+      }
+    );
     if (error && isMissingCatalogError(error)) {
       patchCatalogState({ catalogIssue: 'missing' });
       return {

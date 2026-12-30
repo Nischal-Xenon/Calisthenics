@@ -640,17 +640,20 @@ export function getWarmupFor(
   progress: ProgressState
 ): Exercise[] {
   const ids = new Set<string>();
+  // Guard against a malformed server catalog: a cycle in `prerequisite_ids`
+  // would otherwise recurse forever and freeze the start-up.
+  const seen = new Set<string>();
 
   const visit = (exercise: Exercise): void => {
+    if (seen.has(exercise.exercise_id)) return;
+    seen.add(exercise.exercise_id);
     for (const prerequisiteId of exercise.prerequisite_ids) {
       const prerequisite = getExerciseById(prerequisiteId);
       if (!prerequisite) continue;
       if (prerequisite.movement_pattern === 'wrist_prep') {
         ids.add(prerequisite.exercise_id);
-        visit(prerequisite);
-      } else {
-        visit(prerequisite);
       }
+      visit(prerequisite);
     }
   };
 

@@ -10,6 +10,8 @@ import React, {
 import type { Session } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 
+import { DEFAULT_NETWORK_TIMEOUT_MS, withTimeout } from '../lib/timeout';
+
 import { ContraindicationTag, Exercise, getExerciseById } from '../data/exercises';
 import {
   CatalogSource,
@@ -174,6 +176,12 @@ const AppStateContext = createContext<AppStateValue | null>(null);
 
 const LOCAL_PREVIEW_KEY = 'calisthenics.localPreview.v1';
 
+/**
+ * Hard deadline for the whole start-up hydration. Past this point the app
+ * renders anyway with whatever it has (the local caches are enough).
+ */
+const HYDRATION_DEADLINE_MS = 10000;
+
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('loading');
@@ -218,7 +226,50 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
+    /**
+     * The start-up is split in two halves:
+     *
+     * 1. `hydrateFromDisk()` reads everything the app needs to *render* from
+     *    local storage. It is fast and cannot fail, so `hydrated` flips as
+     *    soon as it is done and the UI leaves the splash screen.
+     * 2. `resolveAuth()` talks to Supabase. It runs in the background and is
+     *    time-boxed, so a hanging request (or a missing `public.exercises`
+     *    table) can never keep the app on the splash screen.
+     */
     const hydrate = async (): Promise<void> => {
+      try {
+        // A watchdog: even if a single await below never settles, the app
+        // still leaves the splash screen.
+        await withTimeout(
+          hydrateFromDisk(),
+          HYDRATION_DEADLINE_MS,
+          undefined
+        );
+      } catch {
+        // A broken local read must never keep the app on the splash screen.
+      } finally {
+        if (!cancelled) setHydrated(true);
+      }
+
+      // The network half runs *after* the UI is already usable.
+      try {
+        await withTimeout(
+          resolveAuth(),
+          HYDRATION_DEADLINE_MS,
+          undefined
+        );
+      } catch {
+        // The offline/local state stays authoritative.
+      } finally {
+        if (!cancelled) setAuthMode((current) => (current === 'loading' ? 'signed-out' : current));
+      }
+    };
+
+    /**
+     * The offline half of the start-up: everything the app needs to render
+     * comes from local storage, so it always succeeds.
+     */
+    const hydrateFromDisk = async (): Promise<void> => {
       const [storedProfile, storedProgress, previewFlag] = await Promise.all([
         readJson<UserProfile>(localStore, StorageKeys.profile, emptyProfile),
         readJson<ProgressState>(localStore, StorageKeys.progress, defaultProgress),
@@ -245,26 +296,43 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       // A session that was interrupted (app closed mid-workout) is restored so
       // the Today tab can offer "Resume Session" instead of losing the sets.
       setActiveSessionState(storedSession);
+    };
 
+    /**
+     * The network half of the start-up: the Supabase session, the remote
+     * profile and the server-side exercise catalog.
+     *
+     * Every step is time-boxed and best-effort — the local state is already
+     * on screen by the time this runs.
+     */
+    const resolveAuth = async (): Promise<void> => {
       const supabase = getSupabase();
       if (!supabase) {
         // No Supabase configured: the athlete picks local preview on the auth
         // screen, so we still send them there.
         setAuthMode('signed-out');
-        setHydrated(true);
         return;
       }
 
-      const { data } = await supabase.auth.getSession();
+      // The session lookup is time-boxed: on a flaky connection it can hang
+      // indefinitely, and the app must still start (offline) in that case.
+      const sessionData = await withTimeout<{ session: Session | null } | null>(
+        supabase.auth.getSession(),
+        DEFAULT_NETWORK_TIMEOUT_MS,
+        null
+      );
       if (cancelled) return;
 
-      const session = data.session;
+      const session = sessionData?.session ?? null;
       if (session?.user) {
         setUserId(session.user.id);
         setEmail(session.user.email ?? null);
         setAuthMode('signed-in');
 
-        const remote = await fetchRemoteState(session.user.id);
+        // The remote profile is a nice-to-have: the local copy already works.
+        const remote = await withTimeout<
+          { profile?: Partial<UserProfile>; totalXp?: number } | null
+        >(fetchRemoteState(session.user.id), DEFAULT_NETWORK_TIMEOUT_MS, null);
         if (remote && !cancelled) {
           setProfile((current) => ({ ...current, ...remote.profile }));
           if (typeof remote.totalXp === 'number') {
@@ -278,10 +346,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setAuthMode('signed-out');
       }
 
-      // Best-effort catalog refresh — a failure keeps the cached/offline copy.
-      await refreshCatalogFromServer();
-
-      setHydrated(true);
+      // Best-effort catalog refresh — a failure (or a timeout) keeps the
+      // cached/offline copy and never blocks the start-up.
+      await withTimeout(
+        refreshCatalogFromServer(),
+        DEFAULT_NETWORK_TIMEOUT_MS,
+        false
+      );
     };
 
     void hydrate();

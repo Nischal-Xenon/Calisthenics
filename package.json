@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "EXPO_NO_TELEMETRY=1 expo start --tunnel --port 4000",
     "build:web": "expo export --platform web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "smoke:hydration": "bun run scripts/hydration-smoke.ts",
+    "smoke:assignment": "bun run scripts/assignment-smoke.ts"
   },
   "dependencies": {
     "@expo/metro-runtime": "~6.1.2",
