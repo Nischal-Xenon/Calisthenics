@@ -39,7 +39,6 @@ export {
   buildSideSkeleton,
   jointPoint,
   lerp,
-  levelSupportAngle,
   lowestPoint,
   mirrorChain,
   normalizeAngle,
@@ -48,7 +47,6 @@ export {
   seatSkeleton,
   sideVec,
   frontVec,
-  supportPoints,
   translateSkeleton,
 } from '../lib/mannequin';
 export type { BodyProfile, Chain, Point, Skeleton, SupportMode } from '../lib/mannequin';

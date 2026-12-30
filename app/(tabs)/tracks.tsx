@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronDown, ChevronRight, Link2 } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronRight, Link2, Lock } from 'lucide-react-native';
 
 import { Badge, Card, ProgressBar, TierBadge } from '../../src/components/ui';
 import {
@@ -13,10 +13,15 @@ import {
   TRACK_LABELS,
   TRACKS,
 } from '../../src/data/exercises';
-import { getTrackCompletion } from '../../src/lib/progress';
+import { getTrackNodes, levelToGrade } from '../../src/lib/progress';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
+/**
+ * The Roadmap is a **read-only** view of the skill DAG. Tapping a node opens
+ * its form guide and common-mistakes modal — it never overrides the
+ * auto-assigned session.
+ */
 export default function TracksScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -27,7 +32,7 @@ export default function TracksScreen() {
     () =>
       TRACKS.map((track) => ({
         track,
-        ...getTrackCompletion(progress, track),
+        nodes: getTrackNodes(progress, track),
       })),
     [progress]
   );
@@ -38,26 +43,29 @@ export default function TracksScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 120 }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.eyebrow}>SKILL TREE</Text>
-        <Text style={styles.title}>Training Tracks</Text>
+        <Text style={styles.eyebrow}>ROADMAP</Text>
+        <Text style={styles.title}>Skill Tree</Text>
         <Text style={styles.subtitle}>
-          Five progressive paths. Each node unlocks when its prerequisites are mastered.
+          A read-only map of the prerequisite graph. Tap any node to open its form guide.
         </Text>
 
-        {trackStats.map(({ track, completed, total, percent }) => {
+        {trackStats.map(({ track, nodes }) => {
           const isOpen = expanded === track;
-          const exercises = getExercisesByPattern(track);
+          const completed = nodes.filter((node) => node.status === 'mastered').length;
+          const percent = nodes.length === 0 ? 0 : completed / nodes.length;
+
           return (
             <Card key={track} style={styles.trackCard}>
               <Pressable
                 onPress={() => setExpanded(isOpen ? null : track)}
                 style={({ pressed }) => [styles.trackHeader, pressed && styles.pressed]}
                 accessibilityRole="button"
+                accessibilityState={{ expanded: isOpen }}
               >
                 <View style={styles.trackTitleWrap}>
                   <Text style={styles.trackTitle}>{TRACK_LABELS[track]}</Text>
                   <Text style={styles.trackCount}>
-                    {completed}/{total} mastered
+                    {completed}/{nodes.length} mastered
                   </Text>
                 </View>
                 {isOpen ? (
@@ -67,21 +75,22 @@ export default function TracksScreen() {
                 )}
               </Pressable>
 
-              <ProgressBar value={percent / 100} tint={percent === 100 ? colors.accent : colors.info} />
+              <ProgressBar
+                value={percent}
+                tint={percent === 1 ? colors.accent : colors.info}
+              />
 
               {isOpen ? (
                 <View style={styles.nodeList}>
-                  {exercises.map((exercise, index) => (
+                  {nodes.map((node, index) => (
                     <TrackNode
-                      key={exercise.exercise_id}
-                      exercise={exercise}
+                      key={node.exercise.exercise_id}
+                      exercise={node.exercise}
+                      grade={node.grade}
+                      status={node.status}
                       index={index}
-                      isLast={index === exercises.length - 1}
-                      mastered={progress.exerciseProgress[exercise.exercise_id]?.mastered ?? false}
-                      prereqMet={exercise.prerequisite_ids.every(
-                        (id) => progress.exerciseProgress[id]?.mastered
-                      )}
-                      onPress={() => router.push(`/exercise/${exercise.exercise_id}`)}
+                      isLast={index === nodes.length - 1}
+                      onPress={() => router.push(`/exercise/${node.exercise.exercise_id}`)}
                     />
                   ))}
                 </View>
@@ -96,30 +105,37 @@ export default function TracksScreen() {
 
 function TrackNode({
   exercise,
+  grade,
+  status,
   index,
   isLast,
-  mastered,
-  prereqMet,
   onPress,
 }: {
   exercise: Exercise;
+  grade: string;
+  status: 'mastered' | 'active' | 'locked';
   index: number;
   isLast: boolean;
-  mastered: boolean;
-  prereqMet: boolean;
   onPress: () => void;
 }) {
   const prerequisites = exercise.prerequisite_ids
     .map((id) => getExerciseById(id))
     .filter((value): value is Exercise => Boolean(value));
 
-  const stateColor = mastered ? colors.accent : prereqMet ? colors.info : colors.textFaint;
+  const stateColor =
+    status === 'mastered' ? colors.accent : status === 'active' ? colors.info : colors.textFaint;
 
   return (
     <View style={styles.nodeRow}>
       <View style={styles.rail}>
         <View style={[styles.nodeDot, { borderColor: stateColor }]}>
-          <Text style={[styles.nodeDotText, { color: stateColor }]}>{exercise.level}</Text>
+          {status === 'mastered' ? (
+            <Check size={14} color={stateColor} strokeWidth={3.2} />
+          ) : status === 'locked' ? (
+            <Lock size={12} color={stateColor} strokeWidth={2.6} />
+          ) : (
+            <Text style={[styles.nodeDotText, { color: stateColor }]}>{exercise.level}</Text>
+          )}
         </View>
         {!isLast ? <View style={styles.railLine} /> : null}
       </View>
@@ -127,13 +143,30 @@ function TrackNode({
       <Pressable
         onPress={onPress}
         style={({ pressed }) => [styles.nodeBody, pressed && styles.pressed]}
+        accessibilityRole="button"
+        accessibilityLabel={`${exercise.name}, grade ${grade}, ${status}`}
       >
         <View style={styles.nodeHeader}>
-          <Text style={styles.nodeName}>{exercise.name}</Text>
+          <Text
+            style={[styles.nodeName, status === 'locked' && styles.nodeNameLocked]}
+            numberOfLines={2}
+          >
+            {exercise.name}
+          </Text>
           <View style={styles.nodeBadges}>
+            <Badge label={grade} tone="info" small />
             <TierBadge tier={exercise.difficulty_tier} />
-            {mastered ? <Badge label="MASTERED" tone="accent" small /> : null}
           </View>
+        </View>
+
+        <View style={styles.statusRow}>
+          {status === 'mastered' ? (
+            <Badge label="MASTERED" tone="accent" small />
+          ) : status === 'active' ? (
+            <Badge label="ACTIVE" tone="info" small />
+          ) : (
+            <Badge label="LOCKED" small />
+          )}
         </View>
 
         {prerequisites.length > 0 ? (
@@ -240,7 +273,7 @@ const styles = StyleSheet.create({
   },
   nodeHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
@@ -250,9 +283,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flex: 1,
   },
+  nodeNameLocked: {
+    color: colors.textMuted,
+  },
   nodeBadges: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+  },
+  statusRow: {
+    flexDirection: 'row',
     gap: 6,
   },
   prereqRow: {

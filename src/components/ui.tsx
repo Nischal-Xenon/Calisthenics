@@ -23,14 +23,19 @@ export function Card({
 
 export function SectionTitle({
   title,
+  subtitle,
   action,
 }: {
   title: string;
+  subtitle?: string;
   action?: React.ReactNode;
 }) {
   return (
     <View style={styles.sectionTitleRow}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      <View style={styles.sectionTitleText}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
+      </View>
       {action}
     </View>
   );
@@ -156,9 +161,20 @@ export function Chip({
   label: string;
   selected?: boolean;
   onPress?: () => void;
-  tone?: string;
+  tone?: 'accent' | 'danger' | 'warn' | 'info' | 'neutral' | string;
 }) {
-  const activeColor = tone ?? colors.accent;
+  const activeColor =
+    tone === 'accent'
+      ? colors.accent
+      : tone === 'danger'
+        ? colors.danger
+        : tone === 'warn'
+          ? colors.warn
+          : tone === 'info'
+            ? colors.info
+            : tone === 'neutral'
+              ? colors.textMuted
+              : (tone ?? colors.accent);
   return (
     <Pressable
       accessibilityRole="button"
@@ -226,11 +242,21 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
     marginTop: spacing.lg,
   },
+  sectionTitleText: {
+    flex: 1,
+    paddingRight: spacing.md,
+  },
   sectionTitle: {
     color: colors.text,
     fontSize: 17,
     fontWeight: '700',
     letterSpacing: 0.2,
+  },
+  sectionSubtitle: {
+    color: colors.textFaint,
+    fontSize: 12,
+    marginTop: 3,
+    lineHeight: 16,
   },
   badge: {
     paddingHorizontal: spacing.sm,

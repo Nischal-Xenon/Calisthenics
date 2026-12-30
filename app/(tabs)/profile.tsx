@@ -1,46 +1,105 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Activity, Check, HeartPulse, Ruler, ShieldAlert, Weight } from 'lucide-react-native';
+import {
+  BookOpen,
+  Check,
+  Dumbbell,
+  HeartPulse,
+  LogOut,
+  Pencil,
+  ShieldAlert,
+  Sparkles,
+  Trophy,
+} from 'lucide-react-native';
 
-import { Badge, Card, PrimaryButton, SectionTitle } from '../../src/components/ui';
-import { CONTRAINDICATION_TAGS, ContraindicationTag } from '../../src/data/exercises';
+import { ExerciseBadge } from '../../src/components/ExerciseBadge';
+import { Badge, Card, Chip, PrimaryButton, ProgressBar, SectionTitle } from '../../src/components/ui';
+import { ALL_EXERCISES, CONTRAINDICATION_TAGS, EQUIPMENT_OPTIONS } from '../../src/data/exercises';
+import { getAllBadgeDefinitions } from '../../src/lib/badges';
+import {
+  GOALS,
+  GoalId,
+  getGoal,
+  levelFromXp,
+  xpToNextLevel,
+} from '../../src/lib/progress';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
+const MAX_SHOWCASE = 6;
+
+const RANKS = [
+  { min: 1, label: 'Novice' },
+  { min: 4, label: 'Apprentice' },
+  { min: 7, label: 'Athlete' },
+  { min: 10, label: 'Specialist' },
+  { min: 13, label: 'Master' },
+  { min: 16, label: 'Grandmaster' },
+];
+
+function rankFor(level: number): string {
+  let label = RANKS[0].label;
+  for (const rank of RANKS) {
+    if (level >= rank.min) label = rank.label;
+  }
+  return label;
+}
+
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { profile, updateProfile, togglePainTag, progress, resetProgress } = useAppState();
-  const [ageInput, setAgeInput] = useState(profile.age?.toString() ?? '');
-  const [heightInput, setHeightInput] = useState(profile.heightCm?.toString() ?? '');
-  const [weightInput, setWeightInput] = useState(profile.weightKg?.toString() ?? '');
+  const router = useRouter();
+  const {
+    profile,
+    progress,
+    updateProfile,
+    toggleShowcase,
+    resetProgress,
+    signOut,
+    localPreview,
+    email,
+  } = useAppState();
+  const [editingShowcase, setEditingShowcase] = useState(false);
 
-  const bmi = useMemo(() => {
-    if (!profile.heightCm || !profile.weightKg) return null;
-    const meters = profile.heightCm / 100;
-    return profile.weightKg / (meters * meters);
-  }, [profile.heightCm, profile.weightKg]);
+  const level = useMemo(() => levelFromXp(progress.totalXp), [progress.totalXp]);
+  const levelProgress = level.xpToNext > 0 ? level.xpIntoLevel / level.xpToNext : 0;
 
-  const bmiLabel =
-    bmi === null
-      ? '—'
-      : bmi < 18.5
-        ? 'Underweight'
-        : bmi < 25
-          ? 'Healthy'
-          : bmi < 30
-            ? 'Overweight'
-            : 'Obese';
+  const allBadges = useMemo(() => getAllBadgeDefinitions(), []);
+  const earnedBadgeIds = useMemo(() => Object.keys(progress.badges), [progress.badges]);
+  const earnedBadges = useMemo(
+    () => allBadges.filter((badge) => earnedBadgeIds.includes(badge.badgeId)),
+    [allBadges, earnedBadgeIds]
+  );
+  const lockedBadges = useMemo(
+    () => allBadges.filter((badge) => !earnedBadgeIds.includes(badge.badgeId)),
+    [allBadges, earnedBadgeIds]
+  );
 
-  const commitNumbers = () => {
-    const age = Number(ageInput);
-    const height = Number(heightInput);
-    const weight = Number(weightInput);
-    updateProfile({
-      age: Number.isFinite(age) && age > 0 ? age : null,
-      heightCm: Number.isFinite(height) && height > 0 ? height : null,
-      weightKg: Number.isFinite(weight) && weight > 0 ? weight : null,
-    });
+  const showcase = useMemo(
+    () =>
+      profile.showcasedBadgeIds
+        .map((id) => allBadges.find((badge) => badge.badgeId === id))
+        .filter((badge): badge is NonNullable<typeof badge> => Boolean(badge)),
+    [profile.showcasedBadgeIds, allBadges]
+  );
+
+  const masteredCount = useMemo(
+    () =>
+      Object.values(progress.exerciseProgress).filter((entry) => entry.mastered).length,
+    [progress.exerciseProgress]
+  );
+
+  const toggleGoal = (goalId: GoalId) => {
+    if (goalId === profile.activeGoal) return;
+    updateProfile({ activeGoal: goalId });
   };
 
   return (
@@ -48,107 +107,226 @@ export default function ProfileScreen() {
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 120 }]}
         showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.eyebrow}>ATHLETE PROFILE</Text>
-        <Text style={styles.title}>Profile</Text>
+        {/* ---------------- Identity ---------------- */}
+        <View style={styles.identity}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>
+              {(profile.displayName || 'A').trim().charAt(0).toUpperCase()}
+            </Text>
+          </View>
+          <View style={styles.identityText}>
+            <Text style={styles.name}>{profile.displayName || 'Athlete'}</Text>
+            <Text style={styles.handle}>
+              {email ?? (localPreview ? 'Offline preview' : 'Signed out')}
+            </Text>
+            <View style={styles.badgeRow}>
+              <Badge label={`LEVEL ${level.level}`} tone="accent" />
+              <Badge label={`GRADE ${level.grade}`} tone="info" />
+              <Badge label={rankFor(level.level).toUpperCase()} tone="neutral" />
+            </View>
+          </View>
+        </View>
 
-        <SectionTitle title="Biometrics" />
+        {profile.under18Mode ? (
+          <View style={styles.safetyStrip}>
+            <ShieldAlert size={16} color={colors.warn} />
+            <Text style={styles.safetyText}>
+              Under-18 safety mode active — conservative sets, reps and holds only.
+            </Text>
+          </View>
+        ) : null}
+
+        {/* ---------------- Stats ---------------- */}
+        <SectionTitle title="Progress" subtitle="XP is earned by logging real work." />
         <Card style={styles.card}>
-          <Field
-            icon={<Ruler size={16} color={colors.textFaint} />}
-            label="Age"
-            value={ageInput}
-            onChangeText={setAgeInput}
-            placeholder="18"
-            keyboardType="number-pad"
-          />
-          <Field
-            icon={<Activity size={16} color={colors.textFaint} />}
-            label="Height (cm)"
-            value={heightInput}
-            onChangeText={setHeightInput}
-            placeholder="175"
-            keyboardType="number-pad"
-          />
-          <Field
-            icon={<Weight size={16} color={colors.textFaint} />}
-            label="Weight (kg)"
-            value={weightInput}
-            onChangeText={setWeightInput}
-            placeholder="70"
-            keyboardType="number-pad"
-          />
-          <PrimaryButton label="Save biometrics" onPress={commitNumbers} />
-          {bmi !== null ? (
-            <View style={styles.bmiRow}>
-              <Text style={styles.bmiLabel}>BMI</Text>
-              <Badge
-                label={`${bmi.toFixed(1)} · ${bmiLabel}`}
-                tone={bmi >= 18.5 && bmi < 25 ? 'accent' : 'warn'}
-                small
+          <View style={styles.statRow}>
+            <Stat label="Total XP" value={String(progress.totalXp)} />
+            <Stat label="Mastered" value={`${masteredCount}/${ALL_EXERCISES.length}`} />
+            <Stat label="Streak" value={`${progress.currentStreak}d`} />
+            <Stat label="Badges" value={String(earnedBadges.length)} />
+          </View>
+          <View style={styles.levelBlock}>
+            <View style={styles.levelRow}>
+              <Text style={styles.levelLabel}>Level {level.level} → {level.level + 1}</Text>
+              <Text style={styles.levelValue}>
+                {level.xpIntoLevel} / {level.xpToNext} XP
+              </Text>
+            </View>
+            <ProgressBar value={levelProgress} />
+            <Text style={styles.levelHint}>
+              Next level needs {xpToNextLevel(level.level + 1)} XP to complete.
+            </Text>
+          </View>
+        </Card>
+
+        {/* ---------------- Showcase ---------------- */}
+        <SectionTitle
+          title="Featured Showcase"
+          subtitle={`Pin up to ${MAX_SHOWCASE} of your medals.`}
+          action={
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setEditingShowcase(true)}
+              style={styles.editButton}
+            >
+              <Pencil size={14} color={colors.accent} />
+              <Text style={styles.editText}>Edit</Text>
+            </Pressable>
+          }
+        />
+        <Card style={styles.card}>
+          {showcase.length === 0 ? (
+            <View style={styles.emptyShowcase}>
+              <Sparkles size={20} color={colors.textFaint} />
+              <Text style={styles.emptyShowcaseText}>
+                Nothing pinned yet. Earn a badge, then pin it to your shelf.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.shelf}>
+              {showcase.map((badge) => (
+                <View key={badge.badgeId} style={styles.shelfItem}>
+                  <ExerciseBadge badge={badge} size={78} />
+                  <Text numberOfLines={1} style={styles.shelfLabel}>
+                    {badge.exerciseName}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </Card>
+
+        {/* ---------------- Trophy case ---------------- */}
+        <SectionTitle
+          title="Trophy Case"
+          subtitle={`${earnedBadges.length} of ${allBadges.length} medals earned.`}
+        />
+        <Card style={styles.card}>
+          {earnedBadges.length === 0 ? (
+            <View style={styles.emptyShowcase}>
+              <Trophy size={20} color={colors.textFaint} />
+              <Text style={styles.emptyShowcaseText}>
+                Your first medal arrives when you log a full mastery set.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.trophyGrid}>
+              {earnedBadges.map((badge) => (
+                <View key={badge.badgeId} style={styles.trophyItem}>
+                  <ExerciseBadge badge={badge} size={72} />
+                  <Text numberOfLines={1} style={styles.trophyLabel}>
+                    {badge.exerciseName}
+                  </Text>
+                  <Text style={styles.trophyDate}>
+                    {new Date(progress.badges[badge.badgeId]?.unlockedAt ?? Date.now())
+                      .toLocaleDateString()
+                      .slice(0, 10)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </Card>
+
+        {lockedBadges.length > 0 ? (
+          <>
+            <SectionTitle
+              title="Locked Medals"
+              subtitle="Master the movement to unlock its collectible."
+            />
+            <Card style={styles.card}>
+              <View style={styles.trophyGrid}>
+                {lockedBadges.map((badge) => (
+                  <View key={badge.badgeId} style={styles.trophyItem}>
+                    <ExerciseBadge badge={badge} size={72} locked />
+                    <Text numberOfLines={1} style={styles.trophyLabel}>
+                      {badge.exerciseName}
+                    </Text>
+                    <Text style={styles.trophyDate}>{badge.grade}</Text>
+                  </View>
+                ))}
+              </View>
+            </Card>
+          </>
+        ) : null}
+
+        {/* ---------------- Aim ---------------- */}
+        <SectionTitle title="Active Aim" subtitle="Changing this re-assigns today's session." />
+        <Card style={styles.card}>
+          <View style={styles.goalWrap}>
+            {GOALS.map((goal) => (
+              <Chip
+                key={goal.id}
+                label={goal.label}
+                selected={profile.activeGoal === goal.id}
+                onPress={() => toggleGoal(goal.id)}
+                tone="accent"
               />
+            ))}
+          </View>
+          <Text style={styles.helpText}>{getGoal(profile.activeGoal).description}</Text>
+          {profile.secondaryGoals.length > 0 ? (
+            <View style={styles.secondaryRow}>
+              <Text style={styles.secondaryLabel}>Secondary:</Text>
+              {profile.secondaryGoals.map((id) => (
+                <Badge key={id} label={getGoal(id).label} tone="info" small />
+              ))}
             </View>
           ) : null}
         </Card>
 
-        <SectionTitle title="PAR-Q+ Readiness" />
+        {/* ---------------- Equipment ---------------- */}
+        <SectionTitle title="Equipment" subtitle="Exercises you do not have gear for stay hidden." />
         <Card style={styles.card}>
-          <View style={styles.row}>
-            <HeartPulse size={18} color={colors.info} />
-            <Text style={styles.rowText}>
-              {profile.parQPlusCompleted
-                ? 'PAR-Q+ questionnaire completed'
-                : 'PAR-Q+ questionnaire not completed yet'}
-            </Text>
-          </View>
-          <PrimaryButton
-            label={profile.parQPlusCompleted ? 'Retake PAR-Q+' : 'Complete PAR-Q+'}
-            tone="ghost"
-            onPress={() => updateProfile({ parQPlusCompleted: !profile.parQPlusCompleted })}
-          />
-        </Card>
-
-        <SectionTitle title="Age Safety Mode" />
-        <Card style={styles.card}>
-          <View style={styles.row}>
-            <ShieldAlert
-              size={18}
-              color={profile.under18Mode ? colors.warn : colors.textFaint}
-            />
-            <Text style={styles.rowText}>
-              {profile.under18Mode
-                ? 'Under-18 mode active — only age-safe exercises are surfaced.'
-                : 'Adult mode. Set your age to enable under-18 filtering.'}
-            </Text>
-          </View>
-          <View style={styles.badgeRow}>
-            <Badge
-              label={profile.under18Mode ? 'UNDER 18' : '18+'}
-              tone={profile.under18Mode ? 'warn' : 'neutral'}
-            />
+          <View style={styles.goalWrap}>
+            {EQUIPMENT_OPTIONS.map((item) => {
+              const active = profile.equipment.includes(item);
+              return (
+                <Pressable
+                  key={item}
+                  onPress={() =>
+                    updateProfile({
+                      equipment: active
+                        ? profile.equipment.filter((value) => value !== item)
+                        : [...profile.equipment, item],
+                    })
+                  }
+                  style={[styles.equipChip, active && styles.equipChipActive]}
+                >
+                  {active ? <Check size={12} color={colors.accent} /> : null}
+                  <Text style={[styles.equipText, active && styles.equipTextActive]}>
+                    {item.replace(/_/g, ' ')}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </Card>
 
-        <SectionTitle title="Active Pain & Limitations" />
+        {/* ---------------- Limitations ---------------- */}
+        <SectionTitle
+          title="Pain & Limitations"
+          subtitle="Tagged areas swap in joint-friendly alternatives."
+        />
         <Card style={styles.card}>
-          <Text style={styles.helpText}>
-            Tag any pain so the app swaps in joint-friendly alternatives automatically.
-          </Text>
-          <View style={styles.tagWrap}>
+          <View style={styles.goalWrap}>
             {CONTRAINDICATION_TAGS.map((tag) => {
               const active = profile.activePainTags.includes(tag);
               return (
                 <Pressable
                   key={tag}
-                  onPress={() => togglePainTag(tag as ContraindicationTag)}
-                  style={[
-                    styles.tag,
-                    active && styles.tagActive,
-                  ]}
+                  onPress={() =>
+                    updateProfile({
+                      activePainTags: active
+                        ? profile.activePainTags.filter((value) => value !== tag)
+                        : [...profile.activePainTags, tag],
+                    })
+                  }
+                  style={[styles.equipChip, active && styles.equipChipDanger]}
                 >
-                  {active ? <Check size={13} color={colors.warn} /> : null}
-                  <Text style={[styles.tagText, active && styles.tagTextActive]}>
+                  {active ? <Check size={12} color={colors.danger} /> : null}
+                  <Text style={[styles.equipText, active && styles.equipTextDanger]}>
                     {tag.replace(/_/g, ' ')}
                   </Text>
                 </Pressable>
@@ -157,50 +335,118 @@ export default function ProfileScreen() {
           </View>
         </Card>
 
-        <SectionTitle title="Progress Snapshot" />
+        {/* ---------------- Readiness ---------------- */}
+        <SectionTitle title="Readiness" />
         <Card style={styles.card}>
-          <View style={styles.statRow}>
-            <Stat label="Total XP" value={String(progress.totalXp)} />
-            <Stat label="Current streak" value={`${progress.currentStreak}d`} />
-            <Stat
-              label="Mastered"
-              value={String(Object.values(progress.exerciseProgress).filter((p) => p.mastered).length)}
+          <View style={styles.readinessRow}>
+            <HeartPulse
+              size={18}
+              color={profile.parQPlusCompleted ? colors.accent : colors.textFaint}
             />
+            <View style={styles.readinessText}>
+              <Text style={styles.readinessTitle}>
+                {profile.parQPlusCompleted ? 'PAR-Q+ completed' : 'PAR-Q+ not completed'}
+              </Text>
+              <Text style={styles.helpText}>
+                {profile.parQPlusCompletedAt
+                  ? `Last screened ${profile.parQPlusCompletedAt.slice(0, 10)}`
+                  : 'Complete the questionnaire in onboarding for safety scoring.'}
+              </Text>
+            </View>
+            {profile.parQPlusCompleted ? (
+              <Badge label="READY" tone="accent" small />
+            ) : (
+              <Badge label="PENDING" tone="warn" small />
+            )}
           </View>
-          <PrimaryButton label="Reset progress" tone="danger" onPress={resetProgress} />
+          {profile.parqHasRedFlag ? (
+            <View style={styles.redFlagRow}>
+              <ShieldAlert size={16} color={colors.danger} />
+              <Text style={styles.redFlagText}>
+                Medical clearance required before advanced or inverted progressions.
+              </Text>
+            </View>
+          ) : null}
+        </Card>
+
+        {/* ---------------- More ---------------- */}
+        <SectionTitle title="More" />
+        <Card style={styles.card}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/library')}
+            style={styles.linkRow}
+          >
+            <BookOpen size={18} color={colors.textMuted} />
+            <Text style={styles.linkText}>Exercise form reference</Text>
+            <Text style={styles.linkChevron}>›</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={resetProgress}
+            style={styles.linkRow}
+          >
+            <Dumbbell size={18} color={colors.warn} />
+            <Text style={styles.linkText}>Reset all progress</Text>
+            <Text style={styles.linkChevron}>›</Text>
+          </Pressable>
+          <PrimaryButton
+            label="Sign out"
+            tone="danger"
+            icon={<LogOut size={16} color={colors.danger} />}
+            onPress={() => {
+              void signOut();
+            }}
+          />
         </Card>
       </ScrollView>
-    </View>
-  );
-}
 
-function Field({
-  icon,
-  label,
-  value,
-  onChangeText,
-  placeholder,
-  keyboardType,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  onChangeText: (text: string) => void;
-  placeholder: string;
-  keyboardType?: 'number-pad' | 'default';
-}) {
-  return (
-    <View style={styles.fieldRow}>
-      {icon}
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={colors.textFaint}
-        keyboardType={keyboardType ?? 'default'}
-        style={styles.fieldInput}
-      />
+      {/* ---------------- Showcase editor ---------------- */}
+      <Modal visible={editingShowcase} animationType="slide" transparent onRequestClose={() => setEditingShowcase(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>Edit Showcase</Text>
+                <Text style={styles.modalSubtitle}>
+                  {profile.showcasedBadgeIds.length}/{MAX_SHOWCASE} pinned
+                </Text>
+              </View>
+              <Pressable onPress={() => setEditingShowcase(false)}>
+                <Text style={styles.modalClose}>Done</Text>
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {earnedBadges.length === 0 ? (
+                <Text style={styles.helpText}>
+                  No badges earned yet. Log a full mastery set to collect your first medal.
+                </Text>
+              ) : (
+                <View style={styles.trophyGrid}>
+                  {earnedBadges.map((badge) => {
+                    const pinned = profile.showcasedBadgeIds.includes(badge.badgeId);
+                    return (
+                      <Pressable
+                        key={badge.badgeId}
+                        onPress={() => toggleShowcase(badge.badgeId)}
+                        style={[styles.trophyItem, pinned && styles.trophyItemPinned]}
+                      >
+                        <ExerciseBadge badge={badge} size={72} />
+                        <Text numberOfLines={1} style={styles.trophyLabel}>
+                          {badge.exerciseName}
+                        </Text>
+                        <Text style={[styles.trophyDate, pinned && styles.trophyDatePinned]}>
+                          {pinned ? 'PINNED' : badge.grade}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -215,85 +461,75 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.bg,
+  screen: { flex: 1, backgroundColor: colors.bg },
+  content: { paddingHorizontal: spacing.lg },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  avatar: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.accentDim,
+    borderWidth: 2,
+    borderColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  content: {
-    paddingHorizontal: spacing.lg,
-  },
-  eyebrow: {
-    color: colors.textFaint,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.6,
-  },
-  title: {
-    color: colors.text,
-    fontSize: 26,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  card: {
-    gap: spacing.md,
-  },
-  row: {
+  avatarText: { color: colors.accent, fontSize: 26, fontWeight: '800' },
+  identityText: { flex: 1, gap: 4 },
+  name: { color: colors.text, fontSize: 22, fontWeight: '800' },
+  handle: { color: colors.textFaint, fontSize: 13 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: 4 },
+  safetyStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-  },
-  rowText: {
-    color: colors.text,
-    fontSize: 14,
-    flex: 1,
-    lineHeight: 20,
-  },
-  fieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.cardAlt,
+    marginTop: spacing.md,
+    padding: spacing.md,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    minHeight: 46,
+    backgroundColor: colors.warnDim,
   },
-  fieldLabel: {
-    color: colors.textMuted,
-    fontSize: 14,
-    flex: 1,
-  },
-  fieldInput: {
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '600',
-    minWidth: 60,
-    textAlign: 'right',
-    paddingVertical: spacing.sm,
-  },
-  bmiRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  bmiLabel: {
-    color: colors.textMuted,
+  safetyText: { color: colors.warn, fontSize: 12, flex: 1, lineHeight: 17 },
+  card: { gap: spacing.md },
+  statRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  stat: { alignItems: 'center', flex: 1 },
+  statValue: { color: colors.text, fontSize: 19, fontWeight: '800' },
+  statLabel: { color: colors.textFaint, fontSize: 11, marginTop: 2 },
+  levelBlock: { gap: spacing.sm },
+  levelRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  levelLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
+  levelValue: { color: colors.textFaint, fontSize: 12 },
+  levelHint: { color: colors.textFaint, fontSize: 11 },
+  editButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  editText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
+  shelf: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  shelfItem: { width: 84, alignItems: 'center', gap: 4 },
+  shelfLabel: { color: colors.textMuted, fontSize: 11, textAlign: 'center' },
+  emptyShowcase: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
+  emptyShowcaseText: {
+    color: colors.textFaint,
     fontSize: 13,
-    fontWeight: '600',
-  },
-  helpText: {
-    color: colors.textMuted,
-    fontSize: 13,
+    textAlign: 'center',
     lineHeight: 19,
   },
-  badgeRow: {
-    flexDirection: 'row',
+  trophyGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  trophyItem: {
+    width: 84,
+    alignItems: 'center',
+    gap: 3,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  tagWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  tag: {
+  trophyItemPinned: { borderColor: colors.accent, backgroundColor: colors.accentDim },
+  trophyLabel: { color: colors.textMuted, fontSize: 10, textAlign: 'center' },
+  trophyDate: { color: colors.textFaint, fontSize: 9 },
+  trophyDatePinned: { color: colors.accent, fontWeight: '800' },
+  goalWrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  helpText: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
+  secondaryRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
+  secondaryLabel: { color: colors.textFaint, fontSize: 12 },
+  equipChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -303,36 +539,40 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.cardAlt,
+    marginRight: spacing.sm,
+    marginBottom: spacing.sm,
   },
-  tagActive: {
-    borderColor: colors.warn,
-    backgroundColor: colors.warnDim,
-  },
-  tagText: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'capitalize',
-  },
-  tagTextActive: {
-    color: colors.warn,
-  },
-  statRow: {
+  equipChipActive: { borderColor: colors.accent, backgroundColor: colors.accentDim },
+  equipChipDanger: { borderColor: colors.danger, backgroundColor: colors.dangerDim },
+  equipText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  equipTextActive: { color: colors.accent },
+  equipTextDanger: { color: colors.danger },
+  readinessRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  readinessText: { flex: 1, gap: 2 },
+  readinessTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  redFlagRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  stat: {
     alignItems: 'center',
-    flex: 1,
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radius.sm,
+    backgroundColor: colors.dangerDim,
   },
-  statValue: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
+  redFlagText: { color: colors.danger, fontSize: 12, flex: 1, lineHeight: 17 },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  linkText: { color: colors.text, fontSize: 14, flex: 1 },
+  linkChevron: { color: colors.textFaint, fontSize: 20 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  modalSheet: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    padding: spacing.lg,
+    maxHeight: '80%',
+    gap: spacing.md,
   },
-  statLabel: {
-    color: colors.textFaint,
-    fontSize: 11,
-    marginTop: 2,
-  },
+  modalHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  modalTitle: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  modalSubtitle: { color: colors.textFaint, fontSize: 12, marginTop: 2 },
+  modalClose: { color: colors.accent, fontSize: 15, fontWeight: '700' },
 });

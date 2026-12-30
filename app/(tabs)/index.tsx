@@ -1,32 +1,83 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, Flame, Play, Target, TrendingUp } from 'lucide-react-native';
+import {
+  Check,
+  Flame,
+  Play,
+  Repeat,
+  ShieldAlert,
+  Target,
+  TrendingUp,
+  X,
+} from 'lucide-react-native';
 
 import { ExerciseMannequin } from '../../src/components/ExerciseMannequin';
 import {
   Badge,
   Card,
+  EmptyState,
   LoadingState,
   PrimaryButton,
   ProgressBar,
   SectionTitle,
 } from '../../src/components/ui';
-import { getExerciseById } from '../../src/data/exercises';
-import { levelFromXp } from '../../src/lib/progress';
+import { TRACK_LABELS } from '../../src/data/exercises';
+import {
+  AssignedExercise,
+  GOALS,
+  GoalId,
+  getGoal,
+  levelFromXp,
+  levelToGrade,
+} from '../../src/lib/progress';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { hydrated, progress, dailyExercises, quests, completeSession } = useAppState();
+  const {
+    hydrated,
+    profile,
+    progress,
+    assigned,
+    quests,
+    setActiveGoal,
+    swapExercise,
+    completeSession,
+  } = useAppState();
+
+  const [goalSheetOpen, setGoalSheetOpen] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const [swapped, setSwapped] = useState<Record<string, string>>({});
 
   const level = useMemo(() => levelFromXp(progress.totalXp), [progress.totalXp]);
-  const totalXp = dailyExercises.reduce((sum, exercise) => sum + exercise.base_xp, 0);
-  const featured = dailyExercises[0];
+  const goal = getGoal(profile.activeGoal);
+  const featured = assigned.main[0] ?? assigned.warmup[0];
+
+  const totalXp = useMemo(
+    () => assigned.all.reduce((sum, item) => sum + item.xp, 0),
+    [assigned]
+  );
+
+  const handleSwap = useCallback(
+    (item: AssignedExercise) => {
+      const alternative = swapExercise(item.exercise.exercise_id);
+      if (!alternative) return;
+      setSwapped((current) => ({
+        ...current,
+        [item.exercise.exercise_id]: alternative.exercise_id,
+      }));
+    },
+    [swapExercise]
+  );
+
+  const handleComplete = useCallback(() => {
+    completeSession(assigned.all.map((item) => item.exercise.exercise_id));
+    setCompleted(true);
+  }, [assigned, completeSession]);
 
   if (!hydrated) {
     return (
@@ -36,9 +87,61 @@ export default function TodayScreen() {
     );
   }
 
-  const handleComplete = () => {
-    completeSession(dailyExercises.map((exercise) => exercise.exercise_id));
-    setCompleted(true);
+  const renderAssignedRow = (item: AssignedExercise, index: number) => {
+    const swappedTo = swapped[item.exercise.exercise_id];
+    const alternative = swappedTo
+      ? (assigned.all.find((entry) => entry.exercise.exercise_id === swappedTo)?.exercise ?? null)
+      : null;
+    const displayName = alternative ? alternative.name : item.exercise.name;
+    const target = alternative
+      ? `${alternative.mastery_criteria.sets} × ${
+          alternative.mastery_criteria.reps ?? `${alternative.mastery_criteria.hold_seconds}s`
+        }`
+      : `${item.targetSets} × ${
+          item.targetReps ?? `${item.targetHoldSeconds ?? 0}s`
+        }`;
+
+    return (
+      <View key={item.exercise.exercise_id} style={styles.assignedRow}>
+        <Pressable
+          style={({ pressed }) => [styles.assignedMain, pressed && styles.pressed]}
+          onPress={() => router.push(`/exercise/${item.exercise.exercise_id}`)}
+        >
+          <View style={styles.assignedIndex}>
+            <Text style={styles.assignedIndexText}>{index + 1}</Text>
+          </View>
+          <View style={styles.assignedInfo}>
+            <Text style={styles.assignedName}>{displayName}</Text>
+            <Text style={styles.assignedMeta}>
+              {target} · {TRACK_LABELS[item.exercise.movement_pattern]} ·{' '}
+              {item.exercise.base_xp} XP
+            </Text>
+          </View>
+          <Target size={16} color={colors.textFaint} />
+        </Pressable>
+
+        {alternative ? (
+          <Pressable
+            style={styles.swapNote}
+            onPress={() =>
+              setSwapped((current) => {
+                const next = { ...current };
+                delete next[item.exercise.exercise_id];
+                return next;
+              })
+            }
+          >
+            <Repeat size={12} color={colors.info} />
+            <Text style={styles.swapNoteText}>Swapped to {alternative.name} — tap to undo</Text>
+          </Pressable>
+        ) : (
+          <Pressable style={styles.swapButton} onPress={() => handleSwap(item)}>
+            <Repeat size={12} color={colors.textMuted} />
+            <Text style={styles.swapButtonText}>Pain / Joint-Safe Swap</Text>
+          </Pressable>
+        )}
+      </View>
+    );
   };
 
   return (
@@ -48,9 +151,9 @@ export default function TodayScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.headerRow}>
-          <View>
+          <View style={styles.headerText}>
             <Text style={styles.eyebrow}>TODAY'S SESSION</Text>
-            <Text style={styles.title}>Foundation Builder</Text>
+            <Text style={styles.title}>{goal.label}</Text>
           </View>
           <View style={styles.streakBadge}>
             <Flame size={16} color={colors.warn} />
@@ -58,74 +161,114 @@ export default function TodayScreen() {
           </View>
         </View>
 
-        <Card style={styles.xpCard}>
-          <View style={styles.xpHeader}>
-            <View>
-              <Text style={styles.xpLabel}>LEVEL {level.level}</Text>
-              <Text style={styles.xpValue}>{progress.totalXp} XP</Text>
+        {/* Active Aim Card */}
+        <Card style={styles.aimCard}>
+          <View style={styles.aimHeader}>
+            <View style={styles.aimHeaderText}>
+              <Text style={styles.aimLabel}>ACTIVE AIM</Text>
+              <Text style={styles.aimName}>{goal.label}</Text>
             </View>
-            <TrendingUp size={20} color={colors.accent} />
+            <View style={styles.gradeBadge}>
+              <Text style={styles.gradeText}>{level.grade}</Text>
+            </View>
           </View>
-          <ProgressBar value={level.xpIntoLevel / level.xpForLevel} />
+
+          <View style={styles.aimMeta}>
+            <Badge label={`Level ${level.level}`} tone="accent" small />
+            <Badge label={`${progress.totalXp} XP`} tone="info" small />
+            <Badge label={`${progress.currentStreak} day streak`} tone="warn" small />
+            {profile.under18Mode ? <Badge label="Under-18 mode" tone="danger" small /> : null}
+          </View>
+
+          <ProgressBar value={level.xpIntoLevel / Math.max(1, level.xpForLevel)} />
           <Text style={styles.xpHint}>
-            {level.xpForLevel - level.xpIntoLevel} XP to Level {level.level + 1}
+            {Math.max(0, level.xpForLevel - level.xpIntoLevel)} XP to Level {level.level + 1} ·
+            Grade {levelToGrade(level.level + 1)}
           </Text>
+
+          <PrimaryButton
+            label="Change Aim"
+            tone="ghost"
+            onPress={() => setGoalSheetOpen(true)}
+            icon={<Repeat size={15} color={colors.text} />}
+          />
         </Card>
 
-        <SectionTitle title="Daily Workout" />
+        {/* Assigned session */}
+        <SectionTitle title="Your Assigned Session" subtitle="Planned for you — no manual setup" />
         <Card style={styles.workoutCard}>
-          <View style={styles.workoutTop}>
-            <View style={styles.workoutMeta}>
-              <Badge label={`${dailyExercises.length} exercises`} tone="info" small />
-              <Badge label={`${totalXp} XP`} tone="accent" small />
-              <Badge label={`~${dailyExercises.length * 4} min`} small />
-            </View>
+          <View style={styles.workoutMeta}>
+            <Badge label={`${assigned.all.length} exercises`} tone="info" small />
+            <Badge label={`${totalXp} XP`} tone="accent" small />
+            <Badge label={`${profile.sessionDurationMinutes} min`} small />
+            <Badge label={`${profile.trainingDaysPerWeek} days/wk`} small />
           </View>
 
           {featured ? (
             <Pressable
-              onPress={() => router.push(`/exercise/${featured.exercise_id}`)}
+              onPress={() => router.push(`/exercise/${featured.exercise.exercise_id}`)}
               style={({ pressed }) => [styles.featured, pressed && styles.pressed]}
             >
               <View style={styles.featuredText}>
                 <Text style={styles.featuredLabel}>UP NEXT</Text>
-                <Text style={styles.featuredName}>{featured.name}</Text>
+                <Text style={styles.featuredName}>{featured.exercise.name}</Text>
                 <Text style={styles.featuredMeta}>
-                  {featured.mastery_criteria.sets} sets ×{' '}
-                  {featured.mastery_criteria.reps ?? 'hold'} ·{' '}
-                  {featured.movement_pattern.replace('_', ' ')}
+                  {featured.targetSets} sets ×{' '}
+                  {featured.targetReps ?? `${featured.targetHoldSeconds ?? 0}s hold`} ·{' '}
+                  {TRACK_LABELS[featured.exercise.movement_pattern]}
                 </Text>
               </View>
-              <ExerciseMannequin animation={featured.animation} width={150} height={150} frozen />
+              <ExerciseMannequin
+                animation={featured.exercise.animation}
+                exerciseId={featured.exercise.exercise_id}
+                width={140}
+                height={140}
+                frozen
+              />
             </Pressable>
           ) : null}
 
-          <View style={styles.exerciseList}>
-            {dailyExercises.map((exercise, index) => (
-              <Pressable
-                key={exercise.exercise_id}
-                onPress={() => router.push(`/exercise/${exercise.exercise_id}`)}
-                style={({ pressed }) => [styles.miniRow, pressed && styles.pressed]}
-              >
-                <View style={styles.miniIndex}>
-                  <Text style={styles.miniIndexText}>{index + 1}</Text>
-                </View>
-                <View style={styles.miniInfo}>
-                  <Text style={styles.miniName}>{exercise.name}</Text>
-                  <Text style={styles.miniMeta}>
-                    {exercise.mastery_criteria.sets} × {exercise.mastery_criteria.reps ?? 'hold'} ·{' '}
-                    {exercise.base_xp} XP
-                  </Text>
-                </View>
-                <Target size={16} color={colors.textFaint} />
-              </Pressable>
-            ))}
-          </View>
+          {assigned.warmup.length > 0 ? (
+            <>
+              <View style={styles.blockHeader}>
+                <Text style={styles.blockTitle}>MANDATORY WARM-UP</Text>
+                <Text style={styles.blockHint}>Wrist prep for today's work</Text>
+              </View>
+              {assigned.warmup.map((item, index) => renderAssignedRow(item, index))}
+            </>
+          ) : null}
+
+          {assigned.main.length > 0 ? (
+            <>
+              <View style={styles.blockHeader}>
+                <Text style={styles.blockTitle}>MAIN WORK</Text>
+                <Text style={styles.blockHint}>Lowest unmastered nodes on your path</Text>
+              </View>
+              {assigned.main.map((item, index) => renderAssignedRow(item, index))}
+            </>
+          ) : null}
+
+          {assigned.all.length === 0 ? (
+            <EmptyState
+              title="Nothing assigned yet"
+              message="Master more nodes on your Roadmap, or change your aim to unlock new work."
+            />
+          ) : null}
+
+          {profile.parqHasRedFlag ? (
+            <View style={styles.safetyNote}>
+              <ShieldAlert size={15} color={colors.warn} />
+              <Text style={styles.safetyText}>
+                Medical clearance pending — high-intensity and inverted progressions are
+                restricted.
+              </Text>
+            </View>
+          ) : null}
 
           <PrimaryButton
             label={completed ? 'Session logged' : 'Complete session'}
             onPress={handleComplete}
-            disabled={completed}
+            disabled={completed || assigned.all.length === 0}
             icon={
               completed ? (
                 <Check size={18} color="#052E16" />
@@ -136,10 +279,11 @@ export default function TodayScreen() {
           />
         </Card>
 
-        <SectionTitle title="Daily Quests" />
+        {/* Daily quests */}
+        <SectionTitle title="Daily Quests" subtitle="Seeded from your ID and today's date" />
         <View style={styles.questGrid}>
           {quests.map((quest) => (
-            <Card key={quest.id} style={styles.questCard}>
+            <Card key={quest.questId} style={styles.questCard}>
               <View style={styles.questIcon}>
                 {quest.icon === 'flame' ? (
                   <Flame size={18} color={colors.warn} />
@@ -150,7 +294,7 @@ export default function TodayScreen() {
                 )}
               </View>
               <Text style={styles.questTitle}>{quest.title}</Text>
-              <Text style={styles.questDesc}>{quest.description}</Text>
+              <Text style={styles.questDesc}>{quest.detail}</Text>
               <View style={styles.questFooter}>
                 <Badge label={`+${quest.xpReward} XP`} tone="accent" small />
                 <Text style={styles.questTarget}>0/{quest.target}</Text>
@@ -159,21 +303,60 @@ export default function TodayScreen() {
           ))}
         </View>
 
-        <SectionTitle title="Session Details" />
-        <Card>
-          {dailyExercises.slice(0, 3).map((exercise) => {
-            const details = getExerciseById(exercise.exercise_id);
-            return (
-              <View key={exercise.exercise_id} style={styles.detailLine}>
-                <Text style={styles.detailName}>{details?.name}</Text>
-                <Text style={styles.detailValue}>
-                  {details?.mastery_criteria.tempo} · rest {details?.mastery_criteria.rest_seconds}s
-                </Text>
-              </View>
-            );
-          })}
-        </Card>
+        <View style={styles.trendingRow}>
+          <TrendingUp size={14} color={colors.textFaint} />
+          <Text style={styles.trendingText}>
+            Level {level.level} · Grade {level.grade} ·{' '}
+            {Object.values(progress.exerciseProgress).filter((entry) => entry.mastered).length}{' '}
+            exercises mastered
+          </Text>
+        </View>
       </ScrollView>
+
+      {/* Change Aim sheet */}
+      <Modal
+        visible={goalSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setGoalSheetOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setGoalSheetOpen(false)}>
+          <Pressable style={styles.modalSheet} onPress={() => undefined}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Change your aim</Text>
+              <Pressable onPress={() => setGoalSheetOpen(false)} hitSlop={12}>
+                <X size={20} color={colors.textMuted} />
+              </Pressable>
+            </View>
+            <Text style={styles.modalSubtitle}>
+              Today's session is recalculated immediately from the new aim.
+            </Text>
+            {GOALS.map((option) => {
+              const active = option.id === profile.activeGoal;
+              return (
+                <Pressable
+                  key={option.id}
+                  style={[styles.goalOption, active && styles.goalOptionActive]}
+                  onPress={() => {
+                    setActiveGoal(option.id as GoalId);
+                    setGoalSheetOpen(false);
+                  }}
+                >
+                  <View style={styles.goalOptionText}>
+                    <Text
+                      style={[styles.goalOptionLabel, active && styles.goalOptionLabelActive]}
+                    >
+                      {option.label}
+                    </Text>
+                    <Text style={styles.goalOptionDescription}>{option.description}</Text>
+                  </View>
+                  {active ? <Check size={18} color={colors.accent} /> : null}
+                </Pressable>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -191,6 +374,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     marginBottom: spacing.lg,
+  },
+  headerText: {
+    flex: 1,
   },
   eyebrow: {
     color: colors.textFaint,
@@ -220,24 +406,48 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 13,
   },
-  xpCard: {
-    gap: spacing.sm,
+  aimCard: {
+    gap: spacing.md,
   },
-  xpHeader: {
+  aimHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  xpLabel: {
-    color: colors.accent,
-    fontSize: 11,
+  aimHeaderText: {
+    flex: 1,
+  },
+  aimLabel: {
+    color: colors.textFaint,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.4,
   },
-  xpValue: {
+  aimName: {
     color: colors.text,
-    fontSize: 24,
+    fontSize: 21,
     fontWeight: '800',
+    marginTop: 2,
+  },
+  gradeBadge: {
+    width: 46,
+    height: 46,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentDim,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gradeText: {
+    color: colors.accent,
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  aimMeta: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   xpHint: {
     color: colors.textFaint,
@@ -246,14 +456,10 @@ const styles = StyleSheet.create({
   workoutCard: {
     gap: spacing.lg,
   },
-  workoutTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
   workoutMeta: {
     flexDirection: 'row',
-    gap: 6,
     flexWrap: 'wrap',
+    gap: 6,
   },
   featured: {
     flexDirection: 'row',
@@ -284,17 +490,31 @@ const styles = StyleSheet.create({
   featuredMeta: {
     color: colors.textMuted,
     fontSize: 12,
+    lineHeight: 17,
   },
-  exerciseList: {
-    gap: spacing.sm,
+  blockHeader: {
+    gap: 2,
   },
-  miniRow: {
+  blockTitle: {
+    color: colors.textFaint,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  blockHint: {
+    color: colors.textFaint,
+    fontSize: 11,
+  },
+  assignedRow: {
+    gap: 4,
+  },
+  assignedMain: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     paddingVertical: spacing.sm,
   },
-  miniIndex: {
+  assignedIndex: {
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -302,22 +522,68 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  miniIndexText: {
+  assignedIndexText: {
     color: colors.textMuted,
     fontSize: 12,
     fontWeight: '700',
   },
-  miniInfo: {
+  assignedInfo: {
     flex: 1,
   },
-  miniName: {
+  assignedName: {
     color: colors.text,
     fontSize: 14,
     fontWeight: '600',
   },
-  miniMeta: {
+  assignedMeta: {
     color: colors.textFaint,
     fontSize: 12,
+    marginTop: 2,
+  },
+  swapButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  swapButtonText: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  swapNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.pill,
+    backgroundColor: colors.infoDim,
+  },
+  swapNoteText: {
+    color: colors.info,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  safetyNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.warnDim,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+  },
+  safetyText: {
+    color: colors.warn,
+    fontSize: 12,
+    flex: 1,
+    lineHeight: 17,
   },
   questGrid: {
     gap: spacing.md,
@@ -353,19 +619,76 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  detailLine: {
+  trendingRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.lg,
+    justifyContent: 'center',
   },
-  detailName: {
+  trendingText: {
+    color: colors.textFaint,
+    fontSize: 11,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    paddingBottom: spacing.xxl,
+    gap: spacing.sm,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  modalTitle: {
     color: colors.text,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  modalSubtitle: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginBottom: spacing.sm,
+    lineHeight: 17,
+  },
+  goalOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+  },
+  goalOptionActive: {
+    borderColor: colors.accent,
+  },
+  goalOptionText: {
     flex: 1,
   },
-  detailValue: {
+  goalOptionLabel: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  goalOptionLabelActive: {
+    color: colors.accent,
+  },
+  goalOptionDescription: {
     color: colors.textFaint,
     fontSize: 12,
+    marginTop: 2,
   },
 });

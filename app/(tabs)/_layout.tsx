@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Dumbbell, LayoutGrid, Library, User } from 'lucide-react-native';
+import { Dumbbell, LayoutGrid, User } from 'lucide-react-native';
 
 import { colors } from '../../src/theme';
 
@@ -30,13 +30,6 @@ export default function TabLayout() {
         options={{
           title: 'Tracks',
           tabBarIcon: ({ color, size }) => <LayoutGrid color={color} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="library"
-        options={{
-          title: 'Library',
-          tabBarIcon: ({ color, size }) => <Library color={color} size={size} />,
         }}
       />
       <Tabs.Screen

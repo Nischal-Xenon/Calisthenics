@@ -1,5 +1,5 @@
 {
-  "name": "ideavo-expo-template",
+  "name": "calisthenics-path",
   "main": "expo-router/entry",
   "version": "1.0.0",
   "private": true,
@@ -15,6 +15,7 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-navigation/bottom-tabs": "^7.2.0",
     "@react-navigation/native": "^7.0.14",
+    "@supabase/supabase-js": "^2.121.0",
     "expo": "^54.0.0",
     "expo-blur": "~15.0.3",
     "expo-camera": "~17.0.1",
@@ -24,6 +25,7 @@
     "expo-linear-gradient": "~15.0.1",
     "expo-linking": "~8.0.2",
     "expo-router": "~6.0.1",
+    "expo-secure-store": "~15.0.8",
     "expo-splash-screen": "~31.0.10",
     "expo-status-bar": "~3.0.1",
     "expo-symbols": "~1.0.7",

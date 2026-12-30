@@ -1,16 +1,49 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AlertTriangle, ChevronLeft, Link2, ShieldCheck } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  Award,
+  ChevronLeft,
+  ChevronRight,
+  Link2,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react-native';
 
+import { ExerciseBadge } from '../../src/components/ExerciseBadge';
 import { ExerciseMannequin } from '../../src/components/ExerciseMannequin';
-import { Badge, Card, EmptyState, PrimaryButton, SectionTitle, TierBadge } from '../../src/components/ui';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  PrimaryButton,
+  SectionTitle,
+  TierBadge,
+} from '../../src/components/ui';
 import {
   getExerciseById,
   getJointFriendlyAlternatives,
   getPrerequisites,
 } from '../../src/data/exercises';
+import { getBadgeDefinition } from '../../src/lib/badges';
+import {
+  canTryNextLevel,
+  getNextOnPath,
+  levelToGrade,
+  meetsMasteryCriteria,
+  targetsForProfile,
+} from '../../src/lib/progress';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
@@ -20,11 +53,93 @@ export default function ExerciseDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, progress, markMastered } = useAppState();
+  const { profile, progress, logExercise, applyCompletionChoice, toggleShowcase } = useAppState();
+
   const [tab, setTab] = useState<Tab>('how');
   const [activeMistakeId, setActiveMistakeId] = useState<string | null>(null);
 
+  // Logging state
+  const [sets, setSets] = useState<string>('');
+  const [reps, setReps] = useState<string>('');
+  const [hold, setHold] = useState<string>('');
+  const [skipTestPassed, setSkipTestPassed] = useState(false);
+
+  // Completion sheet
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [unlockedBadgeIds, setUnlockedBadgeIds] = useState<string[]>([]);
+  const [celebration, setCelebration] = useState(false);
+
   const exercise = useMemo(() => (id ? getExerciseById(id) : undefined), [id]);
+
+  const entry = exercise ? progress.exerciseProgress[exercise.exercise_id] : undefined;
+  const mastered = entry?.mastered ?? false;
+
+  const targets = useMemo(
+    () => (exercise ? targetsForProfile(exercise, profile) : null),
+    [exercise, profile]
+  );
+
+  const nextExercise = useMemo(() => {
+    if (!exercise) return undefined;
+    return getNextOnPath(
+      [profile.activeGoal, ...profile.secondaryGoals],
+      exercise.exercise_id,
+      progress
+    );
+  }, [exercise, profile, progress]);
+
+  const tryNext = useMemo(() => {
+    if (!exercise) return { allowed: false as const };
+    return canTryNextLevel(exercise, profile, nextExercise);
+  }, [exercise, profile, nextExercise]);
+
+  const handleLog = useCallback(() => {
+    if (!exercise || !targets) return;
+
+    const log = {
+      sets: Number.parseInt(sets, 10) || targets.sets,
+      reps: targets.reps === null ? null : Number.parseInt(reps, 10) || targets.reps,
+      holdSeconds:
+        targets.holdSeconds === null
+          ? null
+          : Number.parseInt(hold, 10) || targets.holdSeconds,
+    };
+
+    const met = meetsMasteryCriteria(exercise, log);
+    logExercise(exercise.exercise_id, log);
+
+    if (met) {
+      const result = applyCompletionChoice(exercise.exercise_id, 'advance');
+      setUnlockedBadgeIds(result.unlockedBadgeIds);
+      setCelebration(result.unlockedBadgeIds.length > 0);
+      setSheetOpen(true);
+    }
+  }, [exercise, targets, sets, reps, hold, logExercise, applyCompletionChoice]);
+
+  const handleIncrease = useCallback(() => {
+    if (!exercise) return;
+    applyCompletionChoice(exercise.exercise_id, 'increase');
+    setSheetOpen(false);
+  }, [exercise, applyCompletionChoice]);
+
+  const handleAdvance = useCallback(() => {
+    if (!exercise) return;
+    const result = applyCompletionChoice(exercise.exercise_id, 'advance');
+    setUnlockedBadgeIds(result.unlockedBadgeIds);
+    setCelebration(result.unlockedBadgeIds.length > 0);
+    setSheetOpen(false);
+  }, [exercise, applyCompletionChoice]);
+
+  const handleTryNextLevel = useCallback(() => {
+    if (!exercise) return;
+    const result = applyCompletionChoice(exercise.exercise_id, 'advance', {
+      skipTest: true,
+      skipTestPassed: skipTestPassed,
+    });
+    setUnlockedBadgeIds(result.unlockedBadgeIds);
+    setCelebration(result.unlockedBadgeIds.length > 0);
+    setSheetOpen(false);
+  }, [exercise, applyCompletionChoice, skipTestPassed]);
 
   if (!exercise) {
     return (
@@ -37,7 +152,11 @@ export default function ExerciseDetailScreen() {
   const criteria = exercise.mastery_criteria;
   const prerequisites = getPrerequisites(exercise);
   const alternatives = getJointFriendlyAlternatives(exercise);
-  const mastered = progress.exerciseProgress[exercise.exercise_id]?.mastered ?? false;
+  const badge = getBadgeDefinition(exercise);
+  const targetSets = entry?.currentTargetSets ?? targets?.sets ?? criteria.sets;
+  const targetReps = entry?.currentTargetReps ?? targets?.reps ?? criteria.reps;
+  const targetHold =
+    entry?.currentTargetHoldSeconds ?? targets?.holdSeconds ?? criteria.hold_seconds;
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -59,8 +178,8 @@ export default function ExerciseDetailScreen() {
           <Text style={styles.title}>{exercise.name}</Text>
           <View style={styles.badgeRow}>
             <TierBadge tier={exercise.difficulty_tier} />
-            <Badge label={`LEVEL ${exercise.level}`} small />
-            <Badge label={exercise.movement_pattern.replace('_', ' ')} tone="info" small />
+            <Badge label={`GRADE ${levelToGrade(exercise.level)}`} tone="info" small />
+            <Badge label={exercise.movement_pattern.replace('_', ' ')} small />
             {mastered ? <Badge label="MASTERED" tone="accent" small /> : null}
           </View>
         </View>
@@ -68,6 +187,7 @@ export default function ExerciseDetailScreen() {
         <Card style={styles.mannequinCard}>
           <ExerciseMannequin
             animation={exercise.animation}
+            exerciseId={exercise.exercise_id}
             activeMistakeId={activeMistakeId}
             width={250}
             height={280}
@@ -120,14 +240,82 @@ export default function ExerciseDetailScreen() {
           ) : null}
         </Card>
 
+        <SectionTitle title="Log your set" subtitle="Real sets decide mastery" />
+        <Card style={styles.logCard}>
+          <View style={styles.logRow}>
+            <LogField
+              label="Sets"
+              value={sets}
+              onChange={setSets}
+              placeholder={String(targetSets)}
+            />
+            {targetReps !== null ? (
+              <LogField
+                label="Reps"
+                value={reps}
+                onChange={setReps}
+                placeholder={String(targetReps)}
+              />
+            ) : null}
+            {targetHold !== null ? (
+              <LogField
+                label="Hold (s)"
+                value={hold}
+                onChange={setHold}
+                placeholder={String(targetHold)}
+              />
+            ) : null}
+          </View>
+
+          <Text style={styles.logHint}>
+            Mastery target: {criteria.sets} sets ×{' '}
+            {criteria.reps ?? `${criteria.hold_seconds}s hold`} · tempo {criteria.tempo} · rest{' '}
+            {criteria.rest_seconds}s
+          </Text>
+
+          <PrimaryButton label="Log set" onPress={handleLog} icon={<TrendingUp size={16} color="#052E16" />} />
+
+          {!mastered && tryNext.allowed && nextExercise ? (
+            <>
+              <Pressable
+                style={styles.skipTestRow}
+                onPress={() => setSkipTestPassed((value) => !value)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: skipTestPassed }}
+              >
+                <View style={[styles.checkbox, skipTestPassed && styles.checkboxChecked]}>
+                  {skipTestPassed ? (
+                    <Text style={styles.checkmark}>✓</Text>
+                  ) : null}
+                </View>
+                <Text style={styles.skipTestText}>
+                  I passed the skip test for {nextExercise.name}
+                </Text>
+              </Pressable>
+              <Text style={styles.skipTestHint}>{exercise.skip_test_description}</Text>
+              <PrimaryButton
+                label={`Try ${nextExercise.name}`}
+                tone="ghost"
+                onPress={handleTryNextLevel}
+                disabled={!skipTestPassed}
+                icon={<ChevronRight size={15} color={colors.text} />}
+              />
+            </>
+          ) : null}
+
+          {!mastered && !tryNext.allowed && tryNext.reason ? (
+            <View style={styles.lockedNote}>
+              <ShieldCheck size={14} color={colors.textFaint} />
+              <Text style={styles.lockedNoteText}>{tryNext.reason}</Text>
+            </View>
+          ) : null}
+        </Card>
+
         <SectionTitle title="Targets" />
         <Card style={styles.statsGrid}>
-          <Stat label="Sets" value={String(criteria.sets)} />
-          <Stat label="Reps" value={criteria.reps === null ? '—' : String(criteria.reps)} />
-          <Stat
-            label="Hold"
-            value={criteria.hold_seconds === null ? '—' : `${criteria.hold_seconds}s`}
-          />
+          <Stat label="Sets" value={String(targetSets)} />
+          <Stat label="Reps" value={targetReps === null ? '—' : String(targetReps)} />
+          <Stat label="Hold" value={targetHold === null ? '—' : `${targetHold}s`} />
           <Stat label="Rest" value={`${criteria.rest_seconds}s`} />
           <Stat label="Tempo" value={criteria.tempo} wide />
           <Stat label="XP reward" value={`+${exercise.base_xp}`} tone="accent" />
@@ -278,15 +466,140 @@ export default function ExerciseDetailScreen() {
                 ))
               )}
             </Card>
-
-            <PrimaryButton
-              label={mastered ? 'Already mastered' : 'Mark as mastered'}
-              onPress={() => markMastered(exercise.exercise_id)}
-              disabled={mastered}
-            />
           </View>
         ) : null}
       </ScrollView>
+
+      {/* Two-button completion sheet */}
+      <Modal
+        visible={sheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSheetOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setSheetOpen(false)}>
+          <Pressable style={styles.modalSheet} onPress={() => undefined}>
+            {celebration ? (
+              <View style={styles.celebration}>
+                <Sparkles size={20} color={colors.accent} />
+                <Text style={styles.celebrationTitle}>Badge unlocked!</Text>
+              </View>
+            ) : (
+              <Text style={styles.modalTitle}>Session logged</Text>
+            )}
+
+            {unlockedBadgeIds.length > 0 ? (
+              <View style={styles.unlockedRow}>
+                {unlockedBadgeIds.map((badgeId) => {
+                  const definition = getBadgeDefinition(
+                    getExerciseById(badgeId.replace(/^badge_/, '')) ?? exercise
+                  );
+                  return (
+                    <View key={badgeId} style={styles.unlockedItem}>
+                      <ExerciseBadge badge={definition} size={72} />
+                      <Text style={styles.unlockedName}>{definition.title}</Text>
+                      <Pressable
+                        style={styles.showcaseButton}
+                        onPress={() => {
+                          toggleShowcase(badgeId);
+                          setSheetOpen(false);
+                        }}
+                      >
+                        <Award size={13} color={colors.bg} />
+                        <Text style={styles.showcaseButtonText}>Showcase on Profile</Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            <Text style={styles.modalSubtitle}>
+              Mastery criteria met. How do you want to continue?
+            </Text>
+
+            <Pressable style={styles.choiceCard} onPress={handleIncrease}>
+              <View style={styles.choiceText}>
+                <Text style={styles.choiceTitle}>Increase Reps / Hold</Text>
+                <Text style={styles.choiceDescription}>
+                  Stay on {exercise.name} next session with a higher target
+                  {targetReps !== null
+                    ? ` (${Math.min(25, targetReps + 2)} reps)`
+                    : targetHold !== null
+                      ? ` (${Math.min(90, targetHold + 5)}s hold)`
+                      : ''}
+                  .
+                </Text>
+              </View>
+              <ChevronRight size={18} color={colors.accent} />
+            </Pressable>
+
+            <Pressable style={styles.choiceCard} onPress={handleAdvance}>
+              <View style={styles.choiceText}>
+                <Text style={styles.choiceTitle}>Move to Next Level</Text>
+                <Text style={styles.choiceDescription}>
+                  {nextExercise
+                    ? `Preview ${nextExercise.name} and unlock its path.`
+                    : 'You have reached the end of this path.'}
+                </Text>
+              </View>
+              <ChevronRight size={18} color={colors.accent} />
+            </Pressable>
+
+            {nextExercise ? (
+              <Pressable
+                style={styles.nextPreview}
+                onPress={() => {
+                  setSheetOpen(false);
+                  router.push(`/exercise/${nextExercise.exercise_id}`);
+                }}
+              >
+                <ExerciseMannequin
+                  animation={nextExercise.animation}
+                  exerciseId={nextExercise.exercise_id}
+                  width={110}
+                  height={110}
+                  frozen
+                />
+                <View style={styles.nextPreviewText}>
+                  <Text style={styles.nextPreviewLabel}>NEXT ON YOUR PATH</Text>
+                  <Text style={styles.nextPreviewName}>{nextExercise.name}</Text>
+                  <Text style={styles.nextPreviewMeta}>
+                    Grade {levelToGrade(nextExercise.level)} · {nextExercise.base_xp} XP
+                  </Text>
+                </View>
+              </Pressable>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+}
+
+function LogField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <View style={styles.logField}>
+      <Text style={styles.logFieldLabel}>{label}</Text>
+      <TextInput
+        style={styles.logInput}
+        value={value}
+        onChangeText={(next) => onChange(next.replace(/[^0-9]/g, ''))}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textFaint}
+        keyboardType="number-pad"
+        accessibilityLabel={label}
+      />
     </View>
   );
 }
@@ -426,6 +739,86 @@ const styles = StyleSheet.create({
     fontSize: 12,
     flex: 1,
   },
+  logCard: {
+    gap: spacing.md,
+  },
+  logRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  logField: {
+    flex: 1,
+  },
+  logFieldLabel: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    marginBottom: 5,
+  },
+  logInput: {
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  logHint: {
+    color: colors.textFaint,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  skipTestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxChecked: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  checkmark: {
+    color: colors.bg,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  skipTestText: {
+    color: colors.text,
+    fontSize: 13,
+    flex: 1,
+  },
+  skipTestHint: {
+    color: colors.textFaint,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: -spacing.sm,
+  },
+  lockedNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+  },
+  lockedNoteText: {
+    color: colors.textFaint,
+    fontSize: 12,
+    flex: 1,
+    lineHeight: 17,
+  },
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -547,5 +940,125 @@ const styles = StyleSheet.create({
   linkMeta: {
     color: colors.textFaint,
     fontSize: 11,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    paddingBottom: spacing.xxl,
+    gap: spacing.sm,
+  },
+  modalTitle: {
+    color: colors.text,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  modalSubtitle: {
+    color: colors.textMuted,
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: spacing.sm,
+  },
+  celebration: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  celebrationTitle: {
+    color: colors.accent,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  unlockedRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  unlockedItem: {
+    alignItems: 'center',
+    gap: 6,
+    width: 150,
+  },
+  unlockedName: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  showcaseButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+  },
+  showcaseButtonText: {
+    color: colors.bg,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  choiceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+  },
+  choiceText: {
+    flex: 1,
+  },
+  choiceTitle: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  choiceDescription: {
+    color: colors.textFaint,
+    fontSize: 12,
+    marginTop: 3,
+    lineHeight: 17,
+  },
+  nextPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.sm,
+  },
+  nextPreviewText: {
+    flex: 1,
+  },
+  nextPreviewLabel: {
+    color: colors.textFaint,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  nextPreviewName: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 3,
+  },
+  nextPreviewMeta: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginTop: 2,
   },
 });
