@@ -10,7 +10,7 @@ import {
   FLOOR_Y,
   SupportMode,
 } from '../src/lib/mannequin';
-import exercises from '../src/data/exercises.json';
+import exercises from '../supabase/data/exercises.seed.json';
 
 const list = exercises.exercises as any[];
 const mode = (process.argv[2] ?? 'all') as string;

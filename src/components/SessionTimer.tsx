@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
 import { colors, radius, spacing } from '../theme';
 
@@ -10,6 +11,8 @@ import { colors, radius, spacing } from '../theme';
 export interface Countdown {
   /** Seconds left on the clock. */
   remaining: number;
+  /** The full length of the countdown in seconds. */
+  duration: number;
   /** True while the clock is ticking. */
   running: boolean;
   /** Starts (or resumes) the countdown. */
@@ -42,6 +45,7 @@ export function useCountdown(
   onComplete?: () => void
 ): Countdown {
   const [remaining, setRemaining] = useState(Math.max(0, totalSeconds));
+  const [duration, setDurationValue] = useState(Math.max(0, totalSeconds));
   const [running, setRunning] = useState(false);
   const deadlineRef = useRef<number | null>(null);
   const completeRef = useRef<(() => void) | undefined>(onComplete);
@@ -62,6 +66,7 @@ export function useCountdown(
 
   useEffect(() => {
     durationRef.current = totalSeconds;
+    setDurationValue(Math.max(0, totalSeconds));
     applyRemaining(Math.max(0, totalSeconds));
   }, [totalSeconds, applyRemaining]);
 
@@ -124,6 +129,7 @@ export function useCountdown(
   const setDuration = useCallback(
     (seconds: number) => {
       durationRef.current = Math.max(0, seconds);
+      setDurationValue(Math.max(0, seconds));
       deadlineRef.current = null;
       setRunning(false);
       applyRemaining(Math.max(0, seconds));
@@ -135,6 +141,7 @@ export function useCountdown(
 
   return {
     remaining,
+    duration,
     running,
     start,
     pause,
@@ -220,10 +227,41 @@ export interface BigTimerProps {
   large?: boolean;
   /** Shows a subtle pulsing ring (used for holds and rest). */
   pulsing?: boolean;
+  /**
+   * The full length of the countdown, used to draw the progress ring.
+   * When omitted no ring is drawn.
+   */
+  duration?: number;
+  /**
+   * The semantic mode of the timer. It drives the progress-ring colour:
+   * rest is blue, hold is green, cool-down is violet.
+   */
+  variant?: 'rest' | 'hold' | 'cooldown' | 'neutral';
 }
+
+/** The ring colour for each timer mode. */
+const RING_COLORS: Record<NonNullable<BigTimerProps['variant']>, string> = {
+  rest: '#38BDF8',
+  hold: '#22C55E',
+  cooldown: '#8B5CF6',
+  neutral: '#38BDF8',
+};
+
+/** The colour the ring turns into during the final seconds. */
+const FINAL_SECONDS_COLOR = '#F59E0B';
+/** How many seconds at the end of a countdown trigger the amber warning. */
+const FINAL_SECONDS = 5;
+
+const RING_SIZE = 188;
+const RING_STROKE = 10;
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
 
 /**
  * The large, high-contrast timer readout used across the session player.
+ *
+ * The number is deliberately huge (88pt) so it can be read from across the
+ * room, and it sits inside a circular SVG progress ring that drains as the
+ * countdown runs down. The ring turns amber during the final five seconds.
  */
 export function BigTimer({
   seconds,
@@ -231,18 +269,72 @@ export function BigTimer({
   tint = colors.accent,
   large = true,
   pulsing = false,
+  duration,
+  variant = 'neutral',
 }: BigTimerProps) {
+  const total = Math.max(0, duration ?? 0);
+  const progress = total > 0 ? Math.max(0, Math.min(1, seconds / total)) : 0;
+  const showRing = total > 0;
+
+  const baseRing = RING_COLORS[variant] ?? RING_COLORS.neutral;
+  const isFinal = total > 0 && seconds <= FINAL_SECONDS && seconds > 0;
+  const ringColor = isFinal ? FINAL_SECONDS_COLOR : baseRing;
+  const numberColor = showRing ? ringColor : tint;
+
+  const circumference = 2 * Math.PI * RING_RADIUS;
+  const dashOffset = circumference * (1 - progress);
+
   return (
     <View style={[styles.timerWrap, pulsing && styles.timerPulsing]}>
       {label ? <Text style={styles.timerLabel}>{label}</Text> : null}
-      <Text
-        style={[
-          large ? styles.timerLarge : styles.timerSmall,
-          { color: tint },
-        ]}
-      >
-        {formatClock(seconds)}
-      </Text>
+
+      {showRing ? (
+        <View style={styles.ringWrap}>
+          <Svg width={RING_SIZE} height={RING_SIZE}>
+            <Circle
+              cx={RING_SIZE / 2}
+              cy={RING_SIZE / 2}
+              r={RING_RADIUS}
+              stroke={colors.border}
+              strokeWidth={RING_STROKE}
+              fill="none"
+            />
+            <Circle
+              cx={RING_SIZE / 2}
+              cy={RING_SIZE / 2}
+              r={RING_RADIUS}
+              stroke={ringColor}
+              strokeWidth={RING_STROKE}
+              strokeLinecap="round"
+              fill="none"
+              strokeDasharray={`${circumference} ${circumference}`}
+              strokeDashoffset={dashOffset}
+              transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+            />
+          </Svg>
+          <View style={styles.ringLabel} pointerEvents="none">
+            <Text
+              style={[
+                large ? styles.timerLarge : styles.timerSmall,
+                { color: numberColor },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {formatClock(seconds)}
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <Text
+          style={[
+            large ? styles.timerLarge : styles.timerSmall,
+            { color: numberColor },
+          ]}
+        >
+          {formatClock(seconds)}
+        </Text>
+      )}
     </View>
   );
 }
@@ -268,10 +360,23 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 1.4,
   },
+  ringWrap: {
+    width: RING_SIZE,
+    height: RING_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringLabel: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   timerLarge: {
-    fontSize: 64,
+    fontSize: 88,
+    lineHeight: 96,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
   timerSmall: {
     fontSize: 28,

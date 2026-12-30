@@ -1,5 +1,5 @@
 import { Exercise } from './exerciseTypes';
-
+import type { CachedAssignedSession } from './exerciseStore.types';
 /**
  * The shared state of the hybrid exercise catalog.
  *
@@ -18,6 +18,11 @@ export interface CatalogState {
   source: CatalogSource;
   /** The athlete's cached assigned exercises (the offline workout cache). */
   assigned: Exercise[];
+  /**
+   * The cached workout session: the warm-up / main split plus the date it was
+   * cached for. `null` when nothing has been cached yet.
+   */
+  cachedSession: CachedAssignedSession | null;
   /** True once the store has read from disk. */
   hydrated: boolean;
   /** Timestamp of the last successful server refresh. */
@@ -34,6 +39,7 @@ export const catalogState: CatalogState = {
   exercises: [],
   source: 'local',
   assigned: [],
+  cachedSession: null,
   hydrated: false,
   updatedAt: null,
   catalogIssue: null,

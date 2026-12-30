@@ -2304,7 +2304,7 @@
         "highlight_joints": [],
         "keyframes": [
           {
-            "t": 0.0,
+            "t": 0,
             "shoulder": -10,
             "elbow": 180,
             "wrist": 180,
@@ -2313,22 +2313,22 @@
           },
           {
             "t": 0.45,
-            "shoulder": -70,
+            "shoulder": -75,
             "elbow": 180,
             "wrist": 180,
-            "hip": 95,
-            "knee": 95
+            "hip": 80,
+            "knee": 100
           },
           {
             "t": 0.65,
-            "shoulder": -70,
+            "shoulder": -75,
             "elbow": 180,
             "wrist": 180,
-            "hip": 95,
-            "knee": 95
+            "hip": 80,
+            "knee": 100
           },
           {
-            "t": 1.0,
+            "t": 1,
             "shoulder": -10,
             "elbow": 180,
             "wrist": 180,
@@ -2429,7 +2429,7 @@
         "highlight_joints": [],
         "keyframes": [
           {
-            "t": 0.0,
+            "t": 0,
             "shoulder": -10,
             "elbow": 180,
             "wrist": 180,
@@ -2438,22 +2438,22 @@
           },
           {
             "t": 0.45,
-            "shoulder": -80,
+            "shoulder": -120,
             "elbow": 180,
             "wrist": 180,
-            "hip": 75,
-            "knee": 80
+            "hip": 70,
+            "knee": 95
           },
           {
             "t": 0.65,
-            "shoulder": -80,
+            "shoulder": -120,
             "elbow": 180,
             "wrist": 180,
-            "hip": 75,
-            "knee": 80
+            "hip": 70,
+            "knee": 95
           },
           {
-            "t": 1.0,
+            "t": 1,
             "shoulder": -10,
             "elbow": 180,
             "wrist": 180,
@@ -2641,36 +2641,36 @@
         "highlight_joints": [],
         "keyframes": [
           {
-            "t": 0.0,
+            "t": 0,
             "shoulder": -5,
             "elbow": 180,
             "wrist": 180,
-            "hip": 175,
-            "knee": 175
+            "hip": 180,
+            "knee": 180
           },
           {
             "t": 0.45,
-            "shoulder": -10,
+            "shoulder": -100,
             "elbow": 180,
             "wrist": 180,
-            "hip": 95,
-            "knee": 90
+            "hip": 78,
+            "knee": 100
           },
           {
             "t": 0.65,
-            "shoulder": -10,
+            "shoulder": -100,
             "elbow": 180,
             "wrist": 180,
-            "hip": 95,
-            "knee": 90
+            "hip": 78,
+            "knee": 100
           },
           {
-            "t": 1.0,
+            "t": 1,
             "shoulder": -5,
             "elbow": 180,
             "wrist": 180,
-            "hip": 175,
-            "knee": 175
+            "hip": 180,
+            "knee": 180
           }
         ],
         "mistake_animations": [

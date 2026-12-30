@@ -94,16 +94,33 @@ export function mirror(p: Point): Point {
   return { x: -p.x, y: p.y };
 }
 
+export function subtractPoints(a: Point, b: Point): Point {
+  return { x: a.x - b.x, y: a.y - b.y };
+}
+
+export function scalePoint(p: Point, factor: number): Point {
+  return { x: p.x * factor, y: p.y * factor };
+}
+
+export function normalize(p: Point): Point {
+  const length = Math.hypot(p.x, p.y);
+  if (length < 0.0001) return { x: 0, y: 0 };
+  return { x: p.x / length, y: p.y / length };
+}
+
 export const SEGMENT_LENGTHS = {
-  torso: 44,
-  upperArm: 29,
-  forearm: 26,
-  hand: 9,
-  thigh: 37,
-  shin: 35,
-  foot: 12,
-  head: 10,
+  torso: 55,
+  upperArm: 36,
+  forearm: 33,
+  hand: 11,
+  thigh: 46,
+  shin: 44,
+  foot: 15,
+  head: 13,
 };
+
+/** Uniform scale applied to the original 1x skeleton to enlarge the figure. */
+export const MANNEQUIN_SCALE = 1.25;
 
 export interface Chain {
   root: Point;
@@ -141,8 +158,20 @@ export interface Skeleton {
  *   thigh = 180 - hip.
  */
 export function buildSideSkeleton(angles: JointAngles, torsoAxis: number): Skeleton {
+  return buildSideSkeletonAt(angles, torsoAxis, { x: 0, y: 0 });
+}
+
+/**
+ * Same as `buildSideSkeleton` but rooted at an arbitrary pelvis position, so
+ * the figure can be seated on a fixed ground contact (planted feet).
+ */
+export function buildSideSkeletonAt(
+  angles: JointAngles,
+  torsoAxis: number,
+  origin: Point
+): Skeleton {
   const { torso, upperArm, forearm, hand, thigh, shin, foot, head } = SEGMENT_LENGTHS;
-  const pelvis: Point = { x: 0, y: 0 };
+  const pelvis: Point = { x: origin.x, y: origin.y };
   const chest = addPoint(pelvis, sideVec(torsoAxis, torso));
   const neck = addPoint(chest, sideVec(torsoAxis, 8));
   const headPoint = addPoint(neck, sideVec(torsoAxis, head + 2));
@@ -235,6 +264,26 @@ export function jointPoint(skeleton: Skeleton, joint: JointName): Point | null {
     default:
       return null;
   }
+}
+
+/**
+ * Builds a rigid rear leg for split squats: the back leg reaches back and
+ * down with the heel raised and the toes touching the floor behind the body.
+ */
+export function buildRearLeg(skeleton: Skeleton, rearFootX: number): Chain {
+  const toe: Point = { x: rearFootX + 7, y: FLOOR_Y };
+  const ankle: Point = { x: rearFootX, y: FLOOR_Y - 13 };
+  const drop = Math.max(18, ankle.y - skeleton.pelvis.y);
+  const knee: Point = {
+    x: skeleton.pelvis.x - (skeleton.pelvis.x - ankle.x) * 0.45,
+    y: skeleton.pelvis.y + drop * 0.6,
+  };
+  return {
+    root: skeleton.pelvis,
+    mid: knee,
+    end: ankle,
+    tip: toe,
+  };
 }
 
 /** Lowest point of the figure, used to seat the mannequin on the floor line. */
@@ -361,7 +410,19 @@ export interface BodyProfile {
   /** Front-view shoulder transform (applied to the raw shoulder angle). */
   frontShoulderOffset?: number;
   /** Where a wall/box prop should be anchored. */
-  propAnchor?: 'hand' | 'body' | 'behind';
+  propAnchor?: 'hand' | 'body' | 'behind' | 'foot';
+  /** Which side of the figure the prop lives on. */
+  propPlacement?: 'front' | 'behind';
+  /**
+   * Keeps the feet flat and planted on the floor line while the hips travel
+   * backwards (squat-style movements).
+   */
+  plantFeet?: boolean;
+  /**
+   * Draws a second, rear leg that reaches backwards with the foot planted
+   * (split squat).
+   */
+  rearLeg?: boolean;
   /**
    * When set, the torso axis is derived automatically by minimising the leg
    * correction needed to level the support contacts.
@@ -388,8 +449,20 @@ export const BODY_PROFILES: Record<string, BodyProfile> = {
     support: 'hands-knees',
     autoAxis: true,
   },
-  push_01_wall_pushup: { torsoAxis: 0, symmetrical: false, support: 'feet' },
-  push_02_incline_pushup: { torsoAxis: 45, symmetrical: false, support: 'feet' },
+  push_01_wall_pushup: {
+    torsoAxis: 0,
+    symmetrical: false,
+    support: 'feet',
+    propAnchor: 'hand',
+    propPlacement: 'front',
+  },
+  push_02_incline_pushup: {
+    torsoAxis: 45,
+    symmetrical: false,
+    support: 'feet',
+    propAnchor: 'hand',
+    propPlacement: 'front',
+  },
   push_03_knee_pushup: {
     torsoAxis: 45,
     symmetrical: false,
@@ -409,8 +482,20 @@ export const BODY_PROFILES: Record<string, BodyProfile> = {
     autoAxis: true,
   },
   pull_01_band_pull_apart: { torsoAxis: 0, symmetrical: true, support: 'feet' },
-  pull_02_wall_slide: { torsoAxis: 0, symmetrical: true, support: 'feet' },
-  pull_03_incline_row: { torsoAxis: 40, symmetrical: false, support: 'feet' },
+  pull_02_wall_slide: {
+    torsoAxis: 0,
+    symmetrical: true,
+    support: 'feet',
+    propAnchor: 'body',
+    propPlacement: 'behind',
+  },
+  pull_03_incline_row: {
+    torsoAxis: 40,
+    symmetrical: false,
+    support: 'feet',
+    propAnchor: 'hand',
+    propPlacement: 'front',
+  },
   pull_04_dead_hang: { torsoAxis: 0, symmetrical: false, support: 'hang' },
   pull_05_scapular_pull: { torsoAxis: 0, symmetrical: false, support: 'hang' },
   core_01_dead_bug: { torsoAxis: 270, symmetrical: false, support: 'auto' },
@@ -428,10 +513,38 @@ export const BODY_PROFILES: Record<string, BodyProfile> = {
   },
   core_04_hollow_body_tuck: { torsoAxis: 270, symmetrical: false, support: 'auto' },
   legs_01_glute_bridge: { torsoAxis: 270, symmetrical: false, support: 'auto' },
-  legs_02_assisted_squat: { torsoAxis: 0, symmetrical: false, support: 'feet' },
-  legs_03_bodyweight_squat: { torsoAxis: 0, symmetrical: false, support: 'feet' },
-  legs_04_tibialis_raise: { torsoAxis: 0, symmetrical: false, support: 'feet' },
-  legs_05_split_squat: { torsoAxis: 0, symmetrical: false, support: 'feet' },
+  legs_02_assisted_squat: {
+    torsoAxis: 0,
+    symmetrical: false,
+    support: 'feet',
+    propAnchor: 'behind',
+    propPlacement: 'behind',
+    plantFeet: true,
+  },
+  legs_03_bodyweight_squat: {
+    torsoAxis: 0,
+    symmetrical: false,
+    support: 'feet',
+    propAnchor: 'behind',
+    propPlacement: 'front',
+    plantFeet: true,
+  },
+  legs_04_tibialis_raise: {
+    torsoAxis: 0,
+    symmetrical: false,
+    support: 'feet',
+    propAnchor: 'foot',
+    propPlacement: 'front',
+  },
+  legs_05_split_squat: {
+    torsoAxis: 0,
+    symmetrical: false,
+    support: 'feet',
+    propAnchor: 'behind',
+    propPlacement: 'front',
+    plantFeet: true,
+    rearLeg: true,
+  },
 };
 
 export const DEFAULT_PROFILE: BodyProfile = {
@@ -528,7 +641,117 @@ export function solveTorsoAxis(
 }
 
 /**
- * Seats a skeleton on the floor line according to its support mode.
+ * Maximum forward lean of the shin in a squat-style pose. The shin tips
+ * forward as the knees bend so the knees travel over the toes.
+ */
+export const SHIN_LEAN_MAX = 30;
+
+/** Share of the knee flexion that is taken by the shin leaning forward. */
+const SHIN_LEAN_SHARE = 0.25;
+
+/**
+ * Rotates a unit vector by `degrees` in screen space (y grows downwards, so a
+ * positive angle turns clockwise on screen).
+ */
+export function rotateVec(v: Point, degrees: number): Point {
+  const rad = (degrees * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return { x: v.x * cos - v.y * sin, y: v.x * sin + v.y * cos };
+}
+
+function clampDegrees(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+/**
+ * Builds a squat-style pose with the ankle locked to a fixed world anchor so
+ * the feet stay planted on the floor while the hips travel backwards.
+ *
+ * Angle semantics are identical to the side-view renderer:
+ * - `hip` is the interior angle between the torso and the thigh.
+ * - `knee` is the interior angle between the thigh and the shin.
+ *
+ * The chain is solved from the pinned ankle upwards:
+ *
+ * 1. The shin takes a share of the knee flexion by leaning forward, which
+ *    places the knee just ahead of the pinned ankle (knees over toes).
+ * 2. The thigh angle follows from the knee angle, because the shin continues
+ *    past the knee by `180 - knee` degrees.
+ * 3. The torso keeps the interior hip angle against the thigh, so a deep
+ *    squat reads as hips back, knees forward and chest up.
+ *
+ * With `hip = 180` and `knee = 180` the figure is perfectly upright:
+ * knee `(0, 8)`, pelvis `(0, -38)`, ankle `(0, 52)`, toe `(15, 52)`.
+ */
+export function buildPlantedSkeleton(
+  angles: JointAngles,
+  anchor: Point
+): Skeleton {
+  const { torso, upperArm, forearm, hand, thigh, shin, foot, head } =
+    SEGMENT_LENGTHS;
+
+  const kneeAngle = clampDegrees(angles.knee, 40, 180);
+  const hipAngle = clampDegrees(angles.hip, 20, 180);
+
+  // The shin leans forward as the knee bends so the knee tracks over the toes.
+  const shinLean = clampDegrees(
+    (180 - kneeAngle) * SHIN_LEAN_SHARE,
+    0,
+    SHIN_LEAN_MAX
+  );
+
+  const ankle: Point = { x: anchor.x, y: anchor.y };
+
+  // The knee sits above (and slightly ahead of) the pinned ankle.
+  const knee = addPoint(ankle, sideVec(shinLean, shin));
+
+  // The shin continues past the knee by `180 - knee` degrees, so the thigh
+  // (pelvis -> knee) points at `shinLean + knee`.
+  const thighAngle = shinLean + kneeAngle;
+  const pelvis = addPoint(knee, sideVec(thighAngle + 180, thigh));
+
+  // The torso keeps the interior hip angle against the thigh.
+  const torsoAxis = clampDegrees(thighAngle - hipAngle, -30, 80);
+  const chest = addPoint(pelvis, sideVec(torsoAxis, torso));
+  const neck = addPoint(chest, sideVec(torsoAxis, 8));
+  const headPoint = addPoint(neck, sideVec(torsoAxis, head + 2));
+  const lowerBack = addPoint(pelvis, sideVec(torsoAxis, torso * 0.55));
+
+  // Arm angles are relative to the torso axis.
+  const upperArmAngle = torsoAxis + 180 + angles.shoulder;
+  const elbowBend = 180 - angles.elbow;
+  const foreArmAngle = upperArmAngle - elbowBend;
+  const elbow = addPoint(chest, sideVec(upperArmAngle, upperArm));
+  const wrist = addPoint(elbow, sideVec(foreArmAngle, forearm));
+  const handPoint = addPoint(
+    wrist,
+    sideVec(foreArmAngle + (angles.wrist - 90), hand)
+  );
+
+  // The foot stays flat on the floor line, toe pointing forward.
+  const toe: Point = { x: ankle.x + foot, y: ankle.y };
+
+  return {
+    head: headPoint,
+    neck,
+    chest,
+    pelvis,
+    lowerBack,
+    arm: { root: chest, mid: elbow, end: wrist, tip: handPoint },
+    leg: { root: pelvis, mid: knee, end: ankle, tip: toe },
+  };
+}
+
+/**
+ * The world position of the ankle for a fully upright, flat-footed stance.
+ * Used as the fixed contact point for planted-foot movements.
+ */
+export function computePlantAnchor(keyframes: AnimationKeyframe[]): Point {
+  return { x: 0, y: FLOOR_Y };
+}
+/**
+ * Builds a seated skeleton for a set of joint angles and a body profile.
  */
 export function seatSkeleton(
   skeleton: Skeleton,
@@ -552,10 +775,222 @@ export function seatSkeleton(
   return translateSkeleton(skeleton, floorY - lowestPoint(skeleton));
 }
 
-export const VIEW_W = 230;
-export const VIEW_H = 250;
-export const VIEW_X = -115;
-export const VIEW_Y = -170;
+export const VIEW_W = 250;
+export const VIEW_H = 285;
+export const VIEW_X = -125;
+export const VIEW_Y = -215;
 export const FLOOR_Y = 52;
-/** Height of the bar for hanging exercises. */
-export const BAR_Y = VIEW_Y + 34;
+/** Height of the bar for hanging exercises (hands grip the bar overhead). */
+export const BAR_Y = FLOOR_Y - 250;
+
+/**
+ * Resolves the torso axis for a pose. Planted-foot movements derive it from
+ * the joint angles so the shin stays vertical while the hips travel backwards.
+ */
+export function resolveTorsoAxis(angles: JointAngles, profile: BodyProfile): number {
+  return profile.torsoAxis;
+}
+
+/**
+ * Anchors a set of frames to a common contact point so the feet (or hands)
+ * stay planted while the body moves between frames.
+ */
+export function anchorSkeletons(
+  skeletons: Skeleton[],
+  mode: 'feet' | 'hands' | null
+): Skeleton[] {
+  if (!mode || skeletons.length === 0) return skeletons;
+  const first = skeletons[0];
+  const anchorX = mode === 'feet' ? first.leg.end.x : first.arm.tip.x;
+  return skeletons.map((skeleton) => {
+    const dx =
+      mode === 'feet'
+        ? anchorX - skeleton.leg.end.x
+        : anchorX - skeleton.arm.tip.x;
+    return dx === 0 ? skeleton : translateSkeleton(skeleton, 0, dx);
+  });
+}
+
+/** Builds a seated skeleton for a set of joint angles and a body profile. */
+export function buildSkeletonFor(
+  angles: JointAngles,
+  profile: BodyProfile,
+  isFront: boolean,
+  plantAnchor?: Point | null
+): Skeleton {
+  if (plantAnchor && !isFront) {
+    return buildPlantedSkeleton(angles, plantAnchor);
+  }
+  const base = isFront
+    ? buildFrontSkeleton(angles, profile.frontShoulderOffset ?? 0)
+    : buildSideSkeleton(angles, resolveTorsoAxis(angles, profile));
+  const support: SupportMode = isFront ? 'auto' : profile.support ?? 'auto';
+  return seatSkeleton(base, support, FLOOR_Y);
+}
+
+/** All joint positions of a skeleton, used for framing the view. */
+export function skeletonPoints(skeleton: Skeleton): Point[] {
+  return [
+    skeleton.head,
+    skeleton.neck,
+    skeleton.chest,
+    skeleton.pelvis,
+    skeleton.lowerBack,
+    skeleton.arm.root,
+    skeleton.arm.mid,
+    skeleton.arm.end,
+    skeleton.arm.tip,
+    skeleton.leg.root,
+    skeleton.leg.mid,
+    skeleton.leg.end,
+    skeleton.leg.tip,
+  ];
+}
+
+/** Shifts a chain by a fixed offset (used to fake the far-side limbs). */
+export function offsetChain(chain: Chain, dx: number, dy = 0): Chain {
+  const shift = (p: Point): Point => ({ x: p.x + dx, y: p.y + dy });
+  return {
+    root: shift(chain.root),
+    mid: shift(chain.mid),
+    end: shift(chain.end),
+    tip: shift(chain.tip),
+  };
+}
+
+export interface PropGeometry {
+  kind: 'floor' | 'wall' | 'box' | 'bar';
+  /** Height of the overhead bar (grip height). */
+  barY?: number;
+  /** Horizontal position of the wall slab. */
+  wallX?: number;
+  /** True when the wall sits behind the figure (front view). */
+  backdrop?: boolean;
+  /** Box rectangle (top-left origin). */
+  box?: { x: number; y: number; width: number; height: number };
+}
+
+/**
+ * Places the prop relative to the figure:
+ * - `box` sits behind the hips (assisted squat) or under the hands (incline pushup)
+ * - `wall` stands on the facing edge, or becomes a backdrop in front view
+ * - `bar` is anchored overhead at the hand grip height
+ */
+export function computePropGeometry(
+  kind: 'floor' | 'wall' | 'box' | 'bar',
+  skeletons: Skeleton[],
+  profile: BodyProfile
+): PropGeometry {
+  const geometry: PropGeometry = { kind };
+  if (skeletons.length === 0) return geometry;
+
+  if (kind === 'box') {
+    if (profile.propPlacement === 'behind') {
+      // The box sits behind the glutes, its front edge level with the hips.
+      const seated = skeletons.reduce((lowest, s) =>
+        s.pelvis.y > lowest.pelvis.y ? s : lowest
+      );
+      const top = seated.pelvis.y + 4;
+      const width = 70;
+      geometry.box = {
+        x: seated.pelvis.x - width - 6,
+        y: top,
+        width,
+        height: Math.max(16, FLOOR_Y - top),
+      };
+    } else {
+      const highest = skeletons.reduce((top, s) =>
+        s.arm.tip.y < top.arm.tip.y ? s : top
+      );
+      const top = highest.arm.tip.y - 6;
+      const width = 74;
+      geometry.box = {
+        x: highest.arm.tip.x - width / 2,
+        y: top,
+        width,
+        height: Math.max(16, FLOOR_Y - top),
+      };
+    }
+    return geometry;
+  }
+
+  if (kind === 'wall') {
+    if (profile.propPlacement === 'behind') {
+      geometry.backdrop = true;
+      return geometry;
+    }
+    const anchor =
+      profile.propAnchor === 'foot'
+        ? Math.max(...skeletons.map((s) => s.leg.tip.x))
+        : profile.propAnchor === 'body'
+          ? Math.max(...skeletons.map((s) => s.chest.x)) + 34
+          : Math.max(...skeletons.map((s) => s.arm.tip.x));
+    geometry.wallX = anchor + 3;
+    return geometry;
+  }
+
+  if (kind === 'bar') {
+    geometry.barY = Math.min(...skeletons.map((s) => s.arm.tip.y));
+  }
+  return geometry;
+}
+
+export interface ViewBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Frames the figure (and its prop) so it always fills the canvas, keeping the
+ * requested aspect ratio so nothing is distorted.
+ */
+export function computeViewBox(
+  skeletons: Skeleton[],
+  geometry: PropGeometry,
+  aspect: number,
+  padding = 18
+): ViewBox {
+  const xs: number[] = [];
+  const ys: number[] = [FLOOR_Y];
+
+  for (const skeleton of skeletons) {
+    for (const point of skeletonPoints(skeleton)) {
+      xs.push(point.x);
+      ys.push(point.y);
+    }
+  }
+  if (geometry.kind === 'wall' && geometry.wallX !== undefined) {
+    xs.push(geometry.wallX - 14, geometry.wallX + 14);
+  }
+  if (geometry.kind === 'bar' && geometry.barY !== undefined) {
+    ys.push(geometry.barY);
+  }
+  if (geometry.box) {
+    xs.push(geometry.box.x, geometry.box.x + geometry.box.width);
+    ys.push(geometry.box.y, geometry.box.y + geometry.box.height);
+  }
+
+  let minX = Math.min(...xs) - padding;
+  let maxX = Math.max(...xs) + padding;
+  let minY = Math.min(...ys) - padding;
+  let maxY = Math.max(...ys) + padding;
+
+  let width = maxX - minX;
+  let height = maxY - minY;
+  if (width / height < aspect) {
+    width = height * aspect;
+  } else {
+    height = width / aspect;
+  }
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+
+  return {
+    x: centerX - width / 2,
+    y: centerY - height / 2,
+    width,
+    height,
+  };
+}

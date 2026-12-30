@@ -653,30 +653,32 @@ export default function SessionScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + spacing.sm }]}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={endSessionEarly}
-          hitSlop={12}
-          accessibilityLabel="End session early"
-        >
-          <X size={22} color={colors.textMuted} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Guided Session</Text>
-        <View style={styles.headerTimer}>
-          <TimerIcon size={14} color={colors.textFaint} />
-          <Text style={styles.headerTimerText}>
-            {Math.floor(totals.durationSeconds / 60)}m
-          </Text>
+      <View style={styles.headerBlock}>
+        <View style={styles.header}>
+          <Pressable
+            onPress={endSessionEarly}
+            hitSlop={12}
+            accessibilityLabel="End session early"
+          >
+            <X size={22} color={colors.textMuted} />
+          </Pressable>
+          <Text style={styles.headerTitle}>Guided Session</Text>
+          <View style={styles.headerTimer}>
+            <TimerIcon size={14} color={colors.textFaint} />
+            <Text style={styles.headerTimerText}>
+              {Math.floor(totals.durationSeconds / 60)}m
+            </Text>
+          </View>
         </View>
-      </View>
 
-      <View style={styles.phaseBar}>
-        <PhaseProgressBar
-          phase={phase}
-          warmupProgress={warmupProgress}
-          mainProgress={mainProgress}
-          cooldownProgress={cooldownProgress}
-        />
+        <View style={styles.phaseBar}>
+          <PhaseProgressBar
+            phase={phase}
+            warmupProgress={warmupProgress}
+            mainProgress={mainProgress}
+            cooldownProgress={cooldownProgress}
+          />
+        </View>
       </View>
 
       <ScrollView
@@ -936,7 +938,7 @@ function WarmupPhase({
         </View>
       </View>
 
-      <Text style={styles.phaseTitle}>{exercise.name}</Text>
+      <Text style={styles.phaseTitle} numberOfLines={2}>{exercise.name}</Text>
 
       <Card style={styles.mannequinCard}>
         <ExerciseMannequin
@@ -957,6 +959,8 @@ function WarmupPhase({
         <>
           <BigTimer
             seconds={countdown.remaining}
+            duration={countdown.duration}
+            variant="hold"
             label="HOLD TIMER"
             tint={countdown.running ? colors.accent : colors.textMuted}
             pulsing={countdown.running}
@@ -1113,7 +1117,7 @@ function MainPhase({
         </View>
       </View>
 
-      <Text style={styles.phaseTitle}>{exercise.name}</Text>
+      <Text style={styles.phaseTitle} numberOfLines={2}>{exercise.name}</Text>
 
       <Card style={styles.mannequinCard}>
         <ExerciseMannequin
@@ -1134,6 +1138,8 @@ function MainPhase({
         <>
           <BigTimer
             seconds={rest.remaining}
+            duration={rest.duration}
+            variant="rest"
             label="REST"
             tint={restDone ? colors.info : colors.warn}
             pulsing={!restDone}
@@ -1171,6 +1177,8 @@ function MainPhase({
         <>
           <BigTimer
             seconds={hold.remaining}
+            duration={hold.duration}
+            variant="hold"
             label="HOLD"
             tint={running ? colors.accent : colors.textMuted}
             pulsing={running}
@@ -1277,6 +1285,8 @@ function CooldownPhase({
 
       <BigTimer
         seconds={countdown.remaining}
+        duration={countdown.duration}
+        variant="cooldown"
         label="RELEASE"
         tint={countdown.running ? colors.info : colors.textMuted}
         pulsing={countdown.running}
@@ -1574,6 +1584,11 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 14,
   },
+  headerBlock: {
+    paddingBottom: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1603,7 +1618,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+    paddingTop: 16,
   },
   phaseWrap: {
     gap: spacing.md,
@@ -1622,6 +1637,7 @@ const styles = StyleSheet.create({
   phaseTitle: {
     color: colors.text,
     fontSize: 24,
+    lineHeight: 30,
     fontWeight: '800',
   },
   rankPill: {
@@ -1656,7 +1672,8 @@ const styles = StyleSheet.create({
   },
   buttonRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: spacing.md,
+    marginTop: spacing.xs,
   },
   smallButton: {
     flexDirection: 'row',

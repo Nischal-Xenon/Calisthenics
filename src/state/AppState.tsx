@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { router } from 'expo-router';
 
 import { ContraindicationTag, Exercise, getExerciseById } from '../data/exercises';
 import {
@@ -432,9 +433,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (!hydrated) return;
     if (assigned.all.length === 0) return;
 
-    const exercises = assigned.all.map((item) => item.exercise);
-    const alternatives = exercises.flatMap((exercise) => getCatalogAlternatives(exercise));
-    void cacheAssignedExercises(exercises, alternatives);
+    const entries = assigned.all;
+    const alternatives = entries.flatMap((item) => getCatalogAlternatives(item.exercise));
+    void cacheAssignedExercises(entries, alternatives, activeDateKey);
   }, [hydrated, assigned]);
 
   /* -------------------------------------------------------------- */
@@ -622,15 +623,48 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  /**
+   * Signs the athlete out — from Supabase *and* from Local Preview.
+   *
+   * The flow is deliberately forgiving so the athlete is never stuck:
+   *
+   * 1. `supabase.auth.signOut()` is attempted but any error is swallowed, so
+   *    signing out still works offline (or when Supabase is not configured).
+   * 2. The `localPreview` flag is cleared **and persisted**, otherwise the
+   *    app would drop the athlete straight back into the preview on the next
+   *    launch.
+   * 3. Any in-progress session is dropped so the next athlete never inherits
+   *    somebody else's half-finished workout.
+   * 4. The auth state is reset immediately and the router is sent to /auth.
+   */
   const signOut = useCallback(async () => {
     const supabase = getSupabase();
     if (supabase) {
-      await supabase.auth.signOut();
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Offline or a broken session — the local sign-out must still happen.
+      }
     }
+
+    // Leave Local Preview for good and persist the change right away (the
+    // regular persistence effect only runs while the app is hydrated).
+    setLocalPreview(false);
+    await writeJson(localStore, LOCAL_PREVIEW_KEY, false);
+
+    // Do not leak an unfinished workout into the next session.
+    setActiveSessionState(null);
+    await clearActiveSession();
+
     setUserId(null);
     setEmail(null);
     setAuthMode('signed-out');
-    setLocalPreview(true);
+
+    try {
+      router.replace('/auth');
+    } catch {
+      // The route gate will redirect anyway if the router is not ready.
+    }
   }, []);
 
   const refreshSession = useCallback(async () => {

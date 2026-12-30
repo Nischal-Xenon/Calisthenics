@@ -529,7 +529,7 @@ export default function ProfileScreen() {
             <Text style={styles.linkChevron}>›</Text>
           </Pressable>
           <PrimaryButton
-            label="Sign out"
+            label={localPreview ? 'Exit Local Preview / Sign Out' : 'Sign out'}
             tone="danger"
             icon={<LogOut size={16} color={colors.danger} />}
             onPress={() => {

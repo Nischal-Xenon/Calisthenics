@@ -1,11 +1,13 @@
 /**
- * The local fallback catalog.
+ * The exercise catalog *accessors*.
  *
  * The canonical exercise database lives in Supabase (`public.exercises`) and
  * is reached through `src/data/exerciseStore.ts`. This module only holds the
- * types and the **offline fallback** copy of the seed data, which keeps the
- * app usable when the server cannot be reached (Local Preview, first launch
- * before the first sync, or a dropped connection).
+ * types and the accessors around the **active** catalog — the server copy
+ * when it is loaded, and a tiny bundled starter subset otherwise.
+ *
+ * The full database is deliberately NOT bundled with the app; it is fetched
+ * from the server and cached per athlete.
  *
  * App screens should never import this module for catalog access — use
  * `src/data/exerciseStore.ts` instead.
@@ -13,20 +15,35 @@
 
 export * from './exerciseTypes';
 
-import rawDatabase from './exercises.json';
 import { Exercise, ExerciseDatabase } from './exerciseTypes';
 import { catalogState } from './catalogState';
-
-export const database = rawDatabase as unknown as ExerciseDatabase;
+import { STARTER_EXERCISES } from './starterCatalog';
 
 /**
- * The bundled fallback catalog. It is only used when the server catalog has
- * not been loaded yet.
+ * The bundled starter subset. It is only used when the server catalog has
+ * not been loaded yet (Local Preview, first launch before the first sync, or
+ * a dropped connection).
  */
-export const FALLBACK_EXERCISES: Exercise[] = database.exercises;
+export const FALLBACK_EXERCISES: Exercise[] = STARTER_EXERCISES;
+
+/**
+ * The bundled starter subset as a database-shaped object. Kept for the
+ * scripts that inspect the catalog offline.
+ */
+export const database: ExerciseDatabase = {
+  schema_version: 'starter-subset',
+  description: 'Bundled starter subset — the full catalog lives in Supabase.',
+  allowed_enums: {
+    movement_pattern: [],
+    difficulty_tier: [],
+    equipment_required: [],
+    contraindication_tags: [],
+  },
+  exercises: STARTER_EXERCISES,
+};
 
 /** @deprecated Use `getCatalogExercises()` from `src/data/exerciseStore.ts`. */
-export const ALL_EXERCISES: Exercise[] = database.exercises;
+export const ALL_EXERCISES: Exercise[] = STARTER_EXERCISES;
 
 /**
  * Every exercise in the active catalog.

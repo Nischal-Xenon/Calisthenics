@@ -14,6 +14,7 @@ import {
   patchCatalogState,
 } from './catalogState';
 import { localStore, readJson, writeJson } from '../lib/storage';
+import type { CachedAssignedEntry, CachedAssignedSession } from './exerciseStore.types';
 import {
   getSupabase,
   getSupabaseAnonKey,
@@ -265,21 +266,31 @@ export { getJointSafeAlternative };
  * and main blocks plus their joint-friendly alternatives.
  */
 export async function cacheAssignedExercises(
-  exercises: Exercise[],
-  alternatives: Exercise[] = []
+  entries: CachedAssignedEntry[],
+  alternatives: Exercise[] = [],
+  dateKey = ''
 ): Promise<void> {
   const unique = new Map<string, Exercise>();
-  for (const exercise of [...exercises, ...alternatives]) {
-    unique.set(exercise.exercise_id, exercise);
-  }
+  for (const entry of entries) unique.set(entry.exercise.exercise_id, entry.exercise);
+  for (const exercise of alternatives) unique.set(exercise.exercise_id, exercise);
+
   patchCatalogState({ assigned: Array.from(unique.values()) });
   emit();
-  await writeJson(localStore, ASSIGNED_EXERCISE_CACHE_KEY, state.assigned);
+  await writeJson(localStore, ASSIGNED_EXERCISE_CACHE_KEY, {
+    dateKey,
+    entries,
+    alternatives,
+  } satisfies CachedAssignedSession);
 }
 
 /** The cached assigned exercises (empty when nothing has been cached yet). */
 export function getCachedAssignedExercises(): Exercise[] {
   return state.assigned;
+}
+
+/** The full offline cache, including the warm-up / main split. */
+export function getCachedAssignedSession(): CachedAssignedSession | null {
+  return state.cachedSession;
 }
 
 /* ------------------------------------------------------------------ */
@@ -289,30 +300,64 @@ export function getCachedAssignedExercises(): Exercise[] {
 let hydration: Promise<CatalogState> | null = null;
 
 /**
- * Reads the assigned cache and the catalog snapshot from disk.
+ * Reads the assigned cache from disk.
  *
  * The assigned cache is merged into the catalog so today's workout is always
- * available, even with no network and no catalog snapshot.
+ * available, even with no network and no server catalog.
  */
 export function hydrateExerciseStore(): Promise<CatalogState> {
   if (hydration) return hydration;
 
   hydration = (async () => {
-    const assigned = await readJson<Exercise[]>(localStore, ASSIGNED_EXERCISE_CACHE_KEY, []);
-
-    const assignedExercises = (assigned ?? []).filter(
-      (exercise) => exercise && typeof exercise.exercise_id === 'string'
+    const raw = await readJson<CachedAssignedSession | Exercise[] | null>(
+      localStore,
+      ASSIGNED_EXERCISE_CACHE_KEY,
+      null
     );
 
+    let entries: CachedAssignedEntry[] = [];
+    let alternatives: Exercise[] = [];
+
+    if (Array.isArray(raw)) {
+      // Legacy shape: a flat list of assigned exercises.
+      entries = raw
+        .filter((exercise) => exercise && typeof exercise.exercise_id === 'string')
+        .map((exercise) => ({
+          exercise,
+          kind: 'main' as const,
+          targetSets: exercise.mastery_criteria?.sets ?? 3,
+          targetReps: exercise.mastery_criteria?.reps ?? null,
+          targetHoldSeconds: exercise.mastery_criteria?.hold_seconds ?? null,
+          xp: exercise.base_xp ?? 0,
+        }));
+    } else if (raw && Array.isArray(raw.entries)) {
+      entries = raw.entries.filter((entry) => entry?.exercise?.exercise_id);
+      alternatives = Array.isArray(raw.alternatives) ? raw.alternatives : [];
+    }
+
+    const assignedExercises = [
+      ...entries.map((entry) => entry.exercise),
+      ...alternatives,
+    ].filter((exercise) => exercise && typeof exercise.exercise_id === 'string');
+
     const merged = new Map<string, Exercise>();
-    // The bundled starter subset is the base layer so the progression graph
-    // stays complete; the cached assigned exercises overlay it with the
-    // server's latest version of each node.
+    // The bundled starter subset is the base layer so the app is never empty;
+    // the cached assigned exercises overlay it with the athlete's own workout.
     for (const exercise of FALLBACK_EXERCISES) merged.set(exercise.exercise_id, exercise);
     for (const exercise of assignedExercises) merged.set(exercise.exercise_id, exercise);
 
+    const cachedSession: CachedAssignedSession | null =
+      entries.length > 0
+        ? {
+            dateKey: Array.isArray(raw) ? '' : (raw?.dateKey ?? ''),
+            entries,
+            alternatives,
+          }
+        : null;
+
     patchCatalogState({
       assigned: assignedExercises,
+      cachedSession,
       exercises: Array.from(merged.values()),
       source: assignedExercises.length > 0 ? 'cache' : 'local',
       hydrated: true,

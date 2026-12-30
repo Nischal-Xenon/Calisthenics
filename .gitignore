@@ -41,3 +41,6 @@ bun-error.*
 .ideavo/project
 
 *.log
+
+# generated pose previews
+scripts/out/

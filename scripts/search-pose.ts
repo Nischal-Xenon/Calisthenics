@@ -6,7 +6,7 @@ import {
   legContactPoint,
   FLOOR_Y,
 } from '../src/lib/mannequin';
-import exercises from '../src/data/exercises.json';
+import exercises from '../supabase/data/exercises.seed.json';
 
 const list = exercises.exercises as any[];
 const id = process.argv[2];
