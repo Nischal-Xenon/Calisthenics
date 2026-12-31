@@ -93,6 +93,15 @@ Apply `supabase/migrations_v4_leaderboards.sql` after the base schema. It is add
 
 Neither RPC ever returns email, age, height, weight, sex, PAR-Q+ answers or `under18_mode`.
 
+### Reset the database
+
+If a partial or modified apply left the schema in an inconsistent state, rebuild from scratch instead of re-running the migrations over it:
+
+- `supabase/reset.sql` — **destructive**: drops the app's tables, functions, enum types and the `auth.users` signup trigger. It never deletes `auth.users`, so accounts survive, but all profiles, progress, XP, badges, friendships, steps and the catalog are erased.
+- `supabase/reset_and_apply_all.sql` — a generated one-paste file that runs `reset.sql → schema.sql → v4 → v5 → seed_exercises.sql` in order. Paste the whole file into the SQL Editor and run once.
+
+After a rebuild, `select count(*) from public.exercises;` should return **22**.
+
 ### Permissions
 
 The optional country-by-location helper needs location permission. `expo-location` is registered as a config plugin in `app.json` with `locationWhenInUsePermission` (iOS) and coarse location permissions (Android). It is only ever used after an explicit in-app consent prompt; denial or unavailability falls back to the manual searchable country picker.
