@@ -121,12 +121,26 @@ This gate applies whenever Supabase is configured. In **Local Preview** (no Supa
 
 `src/data/exercises.ts` keeps the deprecated `getExerciseById` / `ALL_EXERCISES` helpers working by delegating to the store's active catalog, so the DAG and session logic was not rewritten.
 
+## Startup resilience
+
+Startup is local-first so the app never sits on the splash screen waiting on the network.
+
+- **Two-phase hydration** — `src/state/AppState.tsx` reads the local profile, progress, preview flag and active session from AsyncStorage and hydrates the exercise cache *before* touching Supabase. `hydrated` is set in a `finally` block, so a failing local read can never strand the app.
+- **Background auth resolution** — `supabase.auth.getSession()`, the remote profile fetch and the catalog refresh run afterwards and are best-effort. A **10 s hydration watchdog** (`HYDRATION_DEADLINE_MS`) flips `authMode` from `loading` to `signed-out` if the session cannot be resolved in time, so the route gate always opens.
+- **Time-boxed network calls** — `src/lib/timeout.ts` exposes `withTimeout(promise, ms, fallback)` plus `DEFAULT_NETWORK_TIMEOUT_MS = 8000`. The exercise store applies it to the catalog refresh, the assigned-exercise fetch, the next-level lookup, the server probe and the access check. A timeout is treated as a failure, not as success: `probeServer()` reports `false`, and next-level requests reach the offline notice.
+- **Fail-safe catalog** — if the cache cannot be parsed, the store falls back to the bundled starter catalog marked `source: 'local'` and `hydrated: true`, so the DAG always has a usable graph.
+- **Cycle guard** — `getWarmupFor()` tracks visited exercise ids before recursing into prerequisites, so a malformed server catalog cannot cause infinite recursion.
+- **Route gate** — `app/_layout.tsx` mounts an error boundary around the whole tree and never redirects while `authMode === 'loading'`; `app/index.tsx` shows a loading state instead of bouncing to onboarding or the tabs.
+- **Metro scoping** — `metro.config.js` excludes `.ideavo/`, `scripts/out/` and `supabase/` from the bundler watcher so the ~6,000 non-app files in those directories are not crawled during a build.
+
 ## Scripts
 
 ```bash
 bun run typecheck   # tsc --noEmit
 bun run dev         # start the dev server on port 4000
 bun run build:web   # static web export
+bun run smoke:hydration  # timeout/fallback smoke test
+bun run smoke:assignment # DAG / frontier / warm-up smoke test
 ```
 
 ## Project layout
