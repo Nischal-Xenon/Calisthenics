@@ -252,9 +252,18 @@ const FINAL_SECONDS_COLOR = '#F59E0B';
 /** How many seconds at the end of a countdown trigger the amber warning. */
 const FINAL_SECONDS = 5;
 
-const RING_SIZE = 188;
+const RING_SIZE = 220;
 const RING_STROKE = 10;
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
+
+/**
+ * `adjustsFontSizeToFit` only works on iOS, so the readout is scaled
+ * explicitly for Android/Web: a plain seconds value (1–2 digits) is huge,
+ * while `m:ss` needs a smaller size to stay inside the ring.
+ */
+function ringFontSize(seconds: number): number {
+  return seconds >= 60 ? 52 : 80;
+}
 
 /**
  * The large, high-contrast timer readout used across the session player.
@@ -283,6 +292,7 @@ export function BigTimer({
 
   const circumference = 2 * Math.PI * RING_RADIUS;
   const dashOffset = circumference * (1 - progress);
+  const readoutSize = ringFontSize(seconds);
 
   return (
     <View style={[styles.timerWrap, pulsing && styles.timerPulsing]}>
@@ -316,6 +326,10 @@ export function BigTimer({
             <Text
               style={[
                 large ? styles.timerLarge : styles.timerSmall,
+                large && {
+                  fontSize: readoutSize,
+                  lineHeight: Math.round(readoutSize * 1.1),
+                },
                 { color: numberColor },
               ]}
               numberOfLines={1}
@@ -370,6 +384,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 26,
   },
   timerLarge: {
     fontSize: 88,

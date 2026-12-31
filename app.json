@@ -25,6 +25,7 @@
       "expo-web-browser",
       "expo-secure-store",
       "expo-sensors",
+      "expo-notifications",
       [
         "expo-location",
         {
@@ -36,9 +37,11 @@
       "typedRoutes": true
     },
     "android": {
+      "package": "com.nischal.calisthenics",
       "permissions": [
         "android.permission.ACTIVITY_RECOGNITION",
-        "android.permission.BODY_SENSORS"
+        "android.permission.BODY_SENSORS",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     }
   }

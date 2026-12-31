@@ -175,6 +175,16 @@ export interface WorkoutSession {
   exerciseIds: string[];
   xpEarned: number;
   completed: boolean;
+  /** Wall-clock length of the session in seconds (when known). */
+  durationSeconds?: number;
+  /** Total sets logged across the session (when known). */
+  sets?: number;
+  /** Total reps logged across the session (when known). */
+  reps?: number;
+  /** Total hold seconds logged across the session (when known). */
+  holdSeconds?: number;
+  /** The exercise ids that were actually completed (worth XP). */
+  completedExerciseIds?: string[];
 }
 
 export interface BadgeProgress {
@@ -878,6 +888,22 @@ export function meetsMasteryCriteria(exercise: Exercise, log: SetLog): boolean {
   return true;
 }
 
+/** Summarises the logged work in a session for the history feed. */
+export function sessionTotals(entries: { exerciseId: string; log: SetLog }[]): {
+  sets: number;
+  reps: number;
+  holdSeconds: number;
+} {
+  return entries.reduce(
+    (acc, entry) => ({
+      sets: acc.sets + (entry.log.sets ?? 0),
+      reps: acc.reps + (entry.log.reps ?? 0),
+      holdSeconds: acc.holdSeconds + (entry.log.holdSeconds ?? 0),
+    }),
+    { sets: 0, reps: 0, holdSeconds: 0 }
+  );
+}
+
 /**
  * Records a completed session.
  *
@@ -887,9 +913,10 @@ export function meetsMasteryCriteria(exercise: Exercise, log: SetLog): boolean {
 export function recordSession(
   progress: ProgressState,
   entries: { exerciseId: string; log: SetLog }[],
-  date: string
+  date: string,
+  durationSeconds?: number
 ): SessionRecordResult {
-  return recordEntries(progress, entries, date, true);
+  return recordEntries(progress, entries, date, true, true, durationSeconds);
 }
 
 /**
@@ -905,7 +932,8 @@ export function recordSessionSplit(
   progress: ProgressState,
   completed: { exerciseId: string; log: SetLog }[],
   partial: { exerciseId: string; log: SetLog }[],
-  date: string
+  date: string,
+  durationSeconds?: number
 ): SessionRecordResult {
   if (completed.length === 0 && partial.length === 0) {
     return { progress, xpEarned: 0, masteredExerciseIds: [], unlockedBadgeIds: [] };
@@ -914,7 +942,9 @@ export function recordSessionSplit(
   const withXp = recordEntries(progress, completed, date, true, false);
   const withoutXp = recordEntries(withXp.progress, partial, date, false, false);
 
-  const exerciseIds = [...completed, ...partial].map((entry) => entry.exerciseId);
+  const allEntries = [...completed, ...partial];
+  const exerciseIds = allEntries.map((entry) => entry.exerciseId);
+  const totals = sessionTotals(allEntries);
   const next: ProgressState = {
     ...withoutXp.progress,
     sessions: [
@@ -924,6 +954,11 @@ export function recordSessionSplit(
         exerciseIds,
         xpEarned: withXp.xpEarned,
         completed: completed.length > 0,
+        durationSeconds,
+        sets: totals.sets,
+        reps: totals.reps,
+        holdSeconds: totals.holdSeconds,
+        completedExerciseIds: completed.map((entry) => entry.exerciseId),
       },
     ].slice(-120),
   };
@@ -959,7 +994,8 @@ function recordEntries(
   entries: { exerciseId: string; log: SetLog }[],
   date: string,
   awardXp: boolean,
-  appendSession: boolean = true
+  appendSession: boolean = true,
+  durationSeconds?: number
 ): SessionRecordResult {
   if (entries.length === 0) {
     return { progress, xpEarned: 0, masteredExerciseIds: [], unlockedBadgeIds: [] };
@@ -1055,11 +1091,22 @@ function recordEntries(
   next = applyStreakUpdate(next, date);
 
   if (appendSession) {
+    const totals = sessionTotals(entries);
     next = {
       ...next,
       sessions: [
         ...next.sessions,
-        { date, exerciseIds: entries.map((entry) => entry.exerciseId), xpEarned, completed: true },
+        {
+          date,
+          exerciseIds: entries.map((entry) => entry.exerciseId),
+          xpEarned,
+          completed: true,
+          durationSeconds,
+          sets: totals.sets,
+          reps: totals.reps,
+          holdSeconds: totals.holdSeconds,
+          completedExerciseIds: entries.map((entry) => entry.exerciseId),
+        },
       ].slice(-120),
     };
   }

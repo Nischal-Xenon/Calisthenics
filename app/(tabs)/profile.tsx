@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -10,13 +10,20 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  Bell,
+  BellOff,
   BookOpen,
   Check,
+  ChevronRight,
+  Clock,
   Dumbbell,
   Footprints,
   HeartPulse,
+  History,
   LogOut,
+  Minus,
   Pencil,
+  Plus,
   Ruler,
   ShieldAlert,
   Snowflake,
@@ -29,6 +36,16 @@ import { StrideCalibrationModal } from '../../src/components/StrideCalibrationMo
 import { Badge, Card, Chip, PrimaryButton, ProgressBar, SectionTitle } from '../../src/components/ui';
 import { CONTRAINDICATION_TAGS, EQUIPMENT_OPTIONS, getActiveExercises } from '../../src/data/exercises';
 import { getAllBadgeDefinitions, withAlpha } from '../../src/lib/badges';
+import {
+  cancelTrainingReminders,
+  defaultReminderSettings,
+  ensureNotificationPermission,
+  readReminderSettings,
+  type ReminderSettings,
+  reminderWeekdays,
+  scheduleTrainingReminders,
+  writeReminderSettings,
+} from '../../src/lib/reminders';
 import {
   GOALS,
   GoalId,
@@ -43,10 +60,26 @@ import {
   xpLevelToUserRank,
 } from '../../src/lib/ranks';
 import { formatDistance } from '../../src/lib/steps';
+import { formatDuration } from '../../src/data/cooldown';
 import { useAppState } from '../../src/state/AppState';
 import { colors, radius, spacing } from '../../src/theme';
 
 const MAX_SHOWCASE = 6;
+
+/** Expo weekday numbering: 1 = Sunday … 7 = Saturday. */
+const WEEKDAY_NAMES: Record<number, string> = {
+  1: 'Sun',
+  2: 'Mon',
+  3: 'Tue',
+  4: 'Wed',
+  5: 'Thu',
+  6: 'Fri',
+  7: 'Sat',
+};
+
+function formatTime(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -66,6 +99,87 @@ export default function ProfileScreen() {
   } = useAppState();
   const [editingShowcase, setEditingShowcase] = useState(false);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
+
+  const [reminders, setReminders] = useState<ReminderSettings>(defaultReminderSettings);
+  const [reminderNotice, setReminderNotice] = useState<string | null>(null);
+  const [reminderBusy, setReminderBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void readReminderSettings().then((settings) => {
+      if (active) setReminders(settings);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const reminderDays = useMemo(
+    () => reminderWeekdays(profile.trainingDaysPerWeek),
+    [profile.trainingDaysPerWeek]
+  );
+  const reminderDayNames = useMemo(
+    () =>
+      reminderDays
+        .map((weekday) => WEEKDAY_NAMES[weekday] ?? '')
+        .filter(Boolean)
+        .join(', '),
+    [reminderDays]
+  );
+
+  const persistReminders = async (next: ReminderSettings) => {
+    setReminders(next);
+    await writeReminderSettings(next);
+  };
+
+  const toggleReminders = async () => {
+    if (reminderBusy) return;
+    setReminderBusy(true);
+    setReminderNotice(null);
+
+    if (reminders.enabled) {
+      await cancelTrainingReminders();
+      await persistReminders({ ...reminders, enabled: false });
+      setReminderBusy(false);
+      return;
+    }
+
+    const permitted = await ensureNotificationPermission();
+    if (!permitted) {
+      setReminderNotice(
+        'Notifications are blocked. Enable them in system settings to get reminders.'
+      );
+      setReminderBusy(false);
+      return;
+    }
+
+    const result = await scheduleTrainingReminders(reminders, profile.trainingDaysPerWeek);
+    if (result.ok) {
+      await persistReminders({ ...reminders, enabled: true });
+      setReminderNotice(
+        `Reminders on for ${result.scheduled} day${result.scheduled === 1 ? '' : 's'} a week at ${formatTime(
+          reminders.hour,
+          reminders.minute
+        )}.`
+      );
+    } else {
+      setReminderNotice(result.message);
+    }
+    setReminderBusy(false);
+  };
+
+  const changeReminderTime = async (deltaMinutes: number) => {
+    const total = (reminders.hour * 60 + reminders.minute + deltaMinutes + 1440) % 1440;
+    const next: ReminderSettings = {
+      ...reminders,
+      hour: Math.floor(total / 60),
+      minute: total % 60,
+    };
+    await persistReminders(next);
+    if (next.enabled) {
+      await scheduleTrainingReminders(next, profile.trainingDaysPerWeek);
+    }
+  };
 
   const level = useMemo(() => levelFromXp(progress.totalXp), [progress.totalXp]);
   const stepDistance = useMemo(
@@ -115,6 +229,16 @@ export default function ProfileScreen() {
       Object.values(progress.exerciseProgress).filter((entry) => entry.mastered).length,
     [progress.exerciseProgress]
   );
+
+  const historySummary = useMemo(() => {
+    const sessions = progress.sessions;
+    return {
+      workouts: sessions.filter((session) => session.completed).length,
+      sets: sessions.reduce((sum, session) => sum + (session.sets ?? 0), 0),
+      reps: sessions.reduce((sum, session) => sum + (session.reps ?? 0), 0),
+      holdSeconds: sessions.reduce((sum, session) => sum + (session.holdSeconds ?? 0), 0),
+    };
+  }, [progress.sessions]);
 
   const toggleGoal = (goalId: GoalId) => {
     if (goalId === profile.activeGoal) return;
@@ -498,6 +622,132 @@ export default function ProfileScreen() {
           ) : null}
         </Card>
 
+        {/* ---------------- History & PRs ---------------- */}
+        <SectionTitle
+          title="History & PRs"
+          subtitle="Your local workout log and personal bests."
+        />
+        <Card style={styles.card}>
+          <View style={styles.historyGrid}>
+            <View style={styles.historyStat}>
+              <Text style={styles.historyValue}>{historySummary.workouts}</Text>
+              <Text style={styles.historyLabel}>Workouts</Text>
+            </View>
+            <View style={styles.historyStat}>
+              <Text style={styles.historyValue}>{historySummary.sets.toLocaleString()}</Text>
+              <Text style={styles.historyLabel}>Sets logged</Text>
+            </View>
+            <View style={styles.historyStat}>
+              <Text style={styles.historyValue}>{historySummary.reps.toLocaleString()}</Text>
+              <Text style={styles.historyLabel}>Reps</Text>
+            </View>
+            <View style={styles.historyStat}>
+              <Text style={styles.historyValue}>
+                {formatDuration(historySummary.holdSeconds)}
+              </Text>
+              <Text style={styles.historyLabel}>Hold time</Text>
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/history')}
+            style={styles.linkRow}
+          >
+            <History size={18} color={colors.info} />
+            <Text style={styles.linkText}>View full history & personal records</Text>
+            <ChevronRight size={16} color={colors.textFaint} />
+          </Pressable>
+        </Card>
+
+        {/* ---------------- Training reminders ---------------- */}
+        <SectionTitle
+          title="Training Reminders"
+          subtitle={`${profile.trainingDaysPerWeek} day plan · ${reminderDayNames}`}
+        />
+        <Card style={styles.card}>
+          <View style={styles.readinessRow}>
+            {reminders.enabled ? (
+              <Bell size={18} color={colors.accent} />
+            ) : (
+              <BellOff size={18} color={colors.textFaint} />
+            )}
+            <View style={styles.readinessText}>
+              <Text style={styles.readinessTitle}>
+                {reminders.enabled ? 'Reminders on' : 'Reminders off'}
+              </Text>
+              <Text style={styles.helpText}>
+                Local notifications only — no server and no push tokens.
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: reminders.enabled }}
+              accessibilityLabel="Toggle training reminders"
+              disabled={reminderBusy}
+              onPress={() => void toggleReminders()}
+              style={[
+                styles.toggle,
+                reminders.enabled && styles.toggleOn,
+                reminderBusy && styles.toggleBusy,
+              ]}
+            >
+              <View style={[styles.toggleKnob, reminders.enabled && styles.toggleKnobOn]} />
+            </Pressable>
+          </View>
+
+          <View style={styles.timeRow}>
+            <View style={styles.timeLabelWrap}>
+              <Clock size={16} color={colors.textMuted} />
+              <Text style={styles.timeLabel}>Reminder time</Text>
+            </View>
+            <View style={styles.timeStepper}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Earlier by 1 hour"
+                onPress={() => void changeReminderTime(-60)}
+                style={styles.stepperBtn}
+              >
+                <Minus size={16} color={colors.textMuted} />
+              </Pressable>
+              <Text style={styles.timeValue}>{formatTime(reminders.hour, reminders.minute)}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Later by 1 hour"
+                onPress={() => void changeReminderTime(60)}
+                style={styles.stepperBtn}
+              >
+                <Plus size={16} color={colors.textMuted} />
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.timeRow}>
+            <Text style={styles.helpText}>Fine tune</Text>
+            <View style={styles.timeStepper}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Earlier by 15 minutes"
+                onPress={() => void changeReminderTime(-15)}
+                style={styles.stepperBtn}
+              >
+                <Text style={styles.stepperText}>−15m</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Later by 15 minutes"
+                onPress={() => void changeReminderTime(15)}
+                style={styles.stepperBtn}
+              >
+                <Text style={styles.stepperText}>+15m</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {reminderNotice ? (
+            <Text style={styles.reminderNotice}>{reminderNotice}</Text>
+          ) : null}
+        </Card>
+
         {/* ---------------- More ---------------- */}
         <SectionTitle title="More" />
         <Card style={styles.card}>
@@ -761,6 +1011,86 @@ const styles = StyleSheet.create({
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   linkText: { color: colors.text, fontSize: 14, flex: 1 },
   linkChevron: { color: colors.textFaint, fontSize: 20 },
+  historyGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: spacing.md,
+  },
+  historyStat: { width: '48%' },
+  historyValue: {
+    color: colors.text,
+    fontSize: 22,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  historyLabel: {
+    color: colors.textFaint,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
+  },
+  toggle: {
+    width: 46,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.cardAlt,
+    padding: 2,
+    justifyContent: 'center',
+  },
+  toggleOn: { backgroundColor: colors.accentDim, borderColor: colors.accent },
+  toggleBusy: { opacity: 0.6 },
+  toggleKnob: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: colors.textFaint,
+  },
+  toggleKnobOn: { backgroundColor: colors.accent, alignSelf: 'flex-end' },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  timeLabelWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  timeLabel: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  timeStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  stepperBtn: {
+    minWidth: 34,
+    height: 30,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.cardAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  stepperText: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
+  timeValue: {
+    color: colors.text,
+    fontSize: 18,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+    minWidth: 62,
+    textAlign: 'center',
+  },
+  reminderNotice: {
+    color: colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    backgroundColor: colors.cardAlt,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+  },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
   modalSheet: {
     backgroundColor: colors.card,

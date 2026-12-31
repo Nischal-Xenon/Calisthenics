@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
@@ -26,6 +26,8 @@ import {
   Sparkles,
   Timer as TimerIcon,
   Trophy,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react-native';
 
@@ -37,6 +39,7 @@ import { Card, EmptyState, PrimaryButton, SectionTitle } from '../src/components
 import { COOLDOWN_ROUTINES, formatDuration } from '../src/data/cooldown';
 import { Exercise, getExerciseById } from '../src/data/exercises';
 import { getBadgeDefinition } from '../src/lib/badges';
+import { readCuesEnabled, useTimerCues, writeCuesEnabled } from '../src/lib/cues';
 import { levelToRank } from '../src/lib/ranks';
 import {
   ActiveSession,
@@ -51,22 +54,6 @@ import { useAppState } from '../src/state/AppState';
 import { colors, radius, spacing } from '../src/theme';
 
 /* ------------------------------------------------------------------ */
-/* Haptics (optional — never a requirement)                            */
-/* ------------------------------------------------------------------ */
-
-function pulse(): void {
-  if (Platform.OS === 'web') return;
-  void (async () => {
-    try {
-      const Haptics = await import('expo-haptics');
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {
-      // Haptics are a nicety; the session must work without them.
-    }
-  })();
-}
-
-/* ------------------------------------------------------------------ */
 /* Screen                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -79,6 +66,13 @@ const REST_DEFAULT_SECONDS = 60;
 /** Fallback warm-up timer length for timed warm-ups. */
 const WARMUP_DEFAULT_SECONDS = 30;
 
+/** Whole seconds since the session started, for the history feed. */
+function sessionDurationSeconds(startedAt: string): number {
+  const start = new Date(startedAt).getTime();
+  if (!Number.isFinite(start)) return 0;
+  return Math.max(0, Math.round((Date.now() - start) / 1000));
+}
+
 interface CommitResult {
   xpEarned: number;
   masteredExerciseIds: string[];
@@ -88,6 +82,8 @@ interface CommitResult {
 export default function SessionScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Never let the screen lock mid-hold or mid-rest.
+  useKeepAwake();
   const {
     hydrated,
     profile,
@@ -111,6 +107,26 @@ export default function SessionScreen() {
   const [restDone, setRestDone] = useState(false);
   const [nextIsNewExercise, setNextIsNewExercise] = useState(false);
   const [summary, setSummary] = useState<CommitResult | null>(null);
+  /** Sound / haptic countdown cues (persisted locally). */
+  const [cuesEnabled, setCuesEnabled] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    void readCuesEnabled().then((enabled) => {
+      if (active) setCuesEnabled(enabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleCues = useCallback(() => {
+    setCuesEnabled((previous) => {
+      const next = !previous;
+      void writeCuesEnabled(next);
+      return next;
+    });
+  }, []);
   /** The exercise whose next level is currently being loaded from the server. */
   const [advancePending, setAdvancePending] = useState<string | null>(null);
   /** The offline notice shown when the next level cannot be loaded. */
@@ -328,7 +344,6 @@ export default function SessionScreen() {
     const entry = current.plan.main[current.exerciseIndex];
     if (!entry) return;
     const seconds = entry.targetHoldSeconds ?? HOLD_DEFAULT_SECONDS;
-    pulse();
     logSetRef.current({
       exerciseId: entry.exerciseId,
       kind: 'main',
@@ -348,6 +363,12 @@ export default function SessionScreen() {
   const cooldown = useCountdown(30, () => {
     advanceCooldown(true);
   });
+
+  // Cue the final 3-2-1 and the completion of each countdown (haptics + a soft
+  // chime where available). The toggle in the header controls all of them.
+  useTimerCues(hold.remaining, hold.running, cuesEnabled);
+  useTimerCues(rest.remaining, rest.running, cuesEnabled);
+  useTimerCues(cooldown.remaining, cooldown.running, cuesEnabled);
 
   /* ---------------------------------------------------------------- */
   /* Timer durations follow the current plan entry                    */
@@ -445,7 +466,12 @@ export default function SessionScreen() {
     commitGuardRef.current = true;
 
     const split = splitCommitEntries(current.loggedSets, current.plan);
-    const result = commitSessionSplit(split.completed, split.partial, current.date);
+    const result = commitSessionSplit(
+      split.completed,
+      split.partial,
+      current.date,
+      sessionDurationSeconds(current.startedAt)
+    );
 
     persist({
       ...current,
@@ -589,7 +615,12 @@ export default function SessionScreen() {
             // The real logged sets are saved locally, but XP is only granted
             // for exercises whose required sets were actually performed.
             const split = splitCommitEntries(current.loggedSets, current.plan);
-            commitSessionSplit(split.completed, split.partial, current.date);
+            commitSessionSplit(
+              split.completed,
+              split.partial,
+              current.date,
+              sessionDurationSeconds(current.startedAt)
+            );
             close();
           },
         },
@@ -663,11 +694,26 @@ export default function SessionScreen() {
             <X size={22} color={colors.textMuted} />
           </Pressable>
           <Text style={styles.headerTitle}>Guided Session</Text>
-          <View style={styles.headerTimer}>
-            <TimerIcon size={14} color={colors.textFaint} />
-            <Text style={styles.headerTimerText}>
-              {Math.floor(totals.durationSeconds / 60)}m
-            </Text>
+          <View style={styles.headerRight}>
+            <View style={styles.headerTimer}>
+              <TimerIcon size={14} color={colors.textFaint} />
+              <Text style={styles.headerTimerText}>
+                {Math.floor(totals.durationSeconds / 60)}m
+              </Text>
+            </View>
+            <Pressable
+              onPress={toggleCues}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={cuesEnabled ? 'Mute timer cues' : 'Enable timer cues'}
+              style={styles.cueButton}
+            >
+              {cuesEnabled ? (
+                <Volume2 size={18} color={colors.accent} />
+              ) : (
+                <VolumeX size={18} color={colors.textFaint} />
+              )}
+            </Pressable>
           </View>
         </View>
 
@@ -1606,6 +1652,14 @@ const styles = StyleSheet.create({
     gap: 4,
     minWidth: 44,
     justifyContent: 'flex-end',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  cueButton: {
+    padding: 2,
   },
   headerTimerText: {
     color: colors.textFaint,

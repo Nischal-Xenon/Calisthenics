@@ -902,7 +902,7 @@ export function computePropGeometry(
       const highest = skeletons.reduce((top, s) =>
         s.arm.tip.y < top.arm.tip.y ? s : top
       );
-      const top = highest.arm.tip.y - 6;
+      const top = highest.arm.tip.y + 6;
       const width = 74;
       geometry.box = {
         x: highest.arm.tip.x - width / 2,
@@ -952,6 +952,16 @@ export function computeViewBox(
   aspect: number,
   padding = 18
 ): ViewBox {
+  // Guard against an empty animation: return a safe default that keeps the
+  // requested aspect ratio instead of letting `Math.min()`/`Math.max()` return
+  // `Infinity` (which produces an invalid SVG viewBox).
+  if (skeletons.length === 0) {
+    const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+    const height = 260;
+    const width = height * safeAspect;
+    return { x: -width / 2, y: FLOOR_Y - height, width, height };
+  }
+
   const xs: number[] = [];
   const ys: number[] = [FLOOR_Y];
 

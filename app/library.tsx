@@ -4,8 +4,8 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search } from 'lucide-react-native';
 
-import { ExerciseRow } from '../../src/components/ExerciseRow';
-import { Chip, EmptyState } from '../../src/components/ui';
+import { ExerciseRow } from '../src/components/ExerciseRow';
+import { Chip, EmptyState } from '../src/components/ui';
 import {
   Equipment,
   EQUIPMENT_OPTIONS,
@@ -15,9 +15,9 @@ import {
   MOVEMENT_PATTERNS,
   MovementPattern,
   TRACK_LABELS,
-} from '../../src/data/exercises';
-import { useAppState } from '../../src/state/AppState';
-import { colors, radius, spacing } from '../../src/theme';
+} from '../src/data/exercises';
+import { useAppState } from '../src/state/AppState';
+import { colors, radius, spacing } from '../src/theme';
 
 export default function LibraryScreen() {
   const insets = useSafeAreaInsets();

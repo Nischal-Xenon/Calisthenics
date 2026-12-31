@@ -150,7 +150,8 @@ export interface AppStateValue {
   commitSessionSplit: (
     completed: { exerciseId: string; log: SetLog }[],
     partial: { exerciseId: string; log: SetLog }[],
-    date?: string
+    date?: string,
+    durationSeconds?: number
   ) => { xpEarned: number; masteredExerciseIds: string[]; unlockedBadgeIds: string[] };
   applyCompletionChoice: (
     exerciseId: string,
@@ -568,13 +569,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     (
       completed: { exerciseId: string; log: SetLog }[],
       partial: { exerciseId: string; log: SetLog }[],
-      date?: string
+      date?: string,
+      durationSeconds?: number
     ) => {
       const result = recordSessionSplit(
         progressRef.current,
         completed,
         partial,
-        date ?? activeDateKey
+        date ?? activeDateKey,
+        durationSeconds
       );
 
       setProgress(result.progress);

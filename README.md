@@ -32,6 +32,11 @@ Everything the app decides — workout assignment, prerequisite pathing, XP, lev
 - **Unclipped session header** — the guided player keeps its top controls and the phase bar in a fixed, non-scrolling block with its own bottom padding and a hairline border; the scrolling content below starts at `paddingTop: 16` and exercise headings wrap to two lines.
 - **Room-readable timer** — the session countdown is a 88px tabular-numeral readout wrapped in an SVG progress ring: cyan for rest, green for holds, violet for the cool-down, and amber for the final five seconds. The −15s / +15s / Skip controls sit comfortably spaced beneath it.
 - **Readable 2D mannequin** — the figure is ~25% larger with rounded capsule limbs, distinct near/far-side shading and a visible floor line. Squat-style movements pin the ankle so the feet stay flat while the hips hinge backwards and the knees travel forwards; assisted squats put a box behind the hips, wall work puts the wall on the facing edge, and hangs anchor the bar overhead at hand-grip height.
+- **Swipeable bottom tabs** — on native, the four tabs (Today ↔ Tracks ↔ Leaderboard ↔ Profile) swipe left/right through a bottom-positioned pager whose active pill tracks the gesture. Web keeps the non-swipeable bottom bar because `react-native-pager-view` is native-only. The library stays a hidden read-only route reached from Profile.
+- **Keep-awake + countdown cues** — the Guided Session Player holds the screen awake and, on the final 3‑2‑1 and completion of every hold, rest and cool-down, fires a haptic pulse plus a soft chime where available. A header toggle persists the Sound / Haptic preference in AsyncStorage.
+- **History & personal records** — Profile shows lifetime workouts, sets, reps and hold time plus a link to a full History screen with per-exercise PRs (best reps / hold, F → S rank, mastery status) and a recent-sessions feed. All of it is read from local progress and works offline.
+- **Offline training reminders** — a Profile toggle and time stepper schedule purely local weekly notifications on the athlete's training days (no server, no push tokens), with permission denial handled gracefully and clean cancel/reschedule on every change.
+- **Installable Android APK** — `eas.json` ships a `preview` profile that builds a directly installable `.apk` and a `production` profile that builds an `.aab`.
 
 ## Getting started
 
@@ -55,6 +60,18 @@ Only two public variables are used, and both are read from the client:
 Never place a `service_role` key in the app or in `.env`. All row access is restricted with row-level security to `auth.uid()`.
 
 If Supabase is not configured, the auth screen offers a **Continue offline** path that runs the full app against local storage.
+
+## Build an Android APK (EAS)
+
+The `preview` profile in `eas.json` emits a directly installable `.apk` (the `production` profile emits an `.aab` for the Play Store). Install the CLI once, then build:
+
+```bash
+bun add -g eas-cli
+eas login
+eas build --platform android --profile preview
+```
+
+Before the first build, add **`EXPO_PUBLIC_SUPABASE_URL`** and **`EXPO_PUBLIC_SUPABASE_ANON_KEY`** to the project's Expo/EAS **Environment Variables** (Project → Environment Variables), not just to a local `.env`. Never add a `service_role` key there.
 
 ## Database
 

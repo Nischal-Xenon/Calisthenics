@@ -275,13 +275,16 @@ export async function cacheAssignedExercises(
   for (const entry of entries) unique.set(entry.exercise.exercise_id, entry.exercise);
   for (const exercise of alternatives) unique.set(exercise.exercise_id, exercise);
 
-  patchCatalogState({ assigned: Array.from(unique.values()) });
+  // Update the in-memory session too, not just the flat `assigned` list, so
+  // `getCachedAssignedSession()` never serves a stale/null snapshot before the
+  // app is restarted (the write below only touches disk).
+  const cachedSession: CachedAssignedSession = { dateKey, entries, alternatives };
+  patchCatalogState({
+    assigned: Array.from(unique.values()),
+    cachedSession,
+  });
   emit();
-  await writeJson(localStore, ASSIGNED_EXERCISE_CACHE_KEY, {
-    dateKey,
-    entries,
-    alternatives,
-  } satisfies CachedAssignedSession);
+  await writeJson(localStore, ASSIGNED_EXERCISE_CACHE_KEY, cachedSession);
 }
 
 /** The cached assigned exercises (empty when nothing has been cached yet). */
@@ -571,7 +574,9 @@ export async function checkServerAccess(): Promise<ServerAccess> {
     };
   }
 
-  // The server answers, but the catalog table may still be missing.
+  // The server answers, but the catalog table may still be missing. Any query
+  // error (timeout, network failure, 5xx, missing table) means the server
+  // cannot serve the catalog, so it must never be reported as reachable.
   const supabase = getSupabase();
   if (supabase) {
     const { error } = await withTimeout(
@@ -581,17 +586,28 @@ export async function checkServerAccess(): Promise<ServerAccess> {
         error: { code: string; message: string } | null;
       }
     );
-    if (error && isMissingCatalogError(error)) {
-      patchCatalogState({ catalogIssue: 'missing' });
+    if (error) {
+      if (isMissingCatalogError(error)) {
+        patchCatalogState({ catalogIssue: 'missing' });
+        return {
+          ok: false,
+          reason: 'catalog-missing',
+          message: CATALOG_UNAVAILABLE_MESSAGE,
+          detail:
+            'The server is reachable but the exercise catalog table is missing. Apply supabase/migrations_v5_exercises.sql and seed it.',
+        };
+      }
+
+      // Timeout, network failure, 500 or any other query error.
+      patchCatalogState({ catalogIssue: 'unreachable' });
       return {
         ok: false,
-        reason: 'catalog-missing',
-        message: CATALOG_UNAVAILABLE_MESSAGE,
-        detail:
-          'The server is reachable but the exercise catalog table is missing. Apply supabase/migrations_v5_exercises.sql and seed it.',
+        reason: 'offline',
+        message: OFFLINE_NEXT_LEVEL_MESSAGE,
+        detail: error.message,
       };
     }
-    if (!error) patchCatalogState({ catalogIssue: null });
+    patchCatalogState({ catalogIssue: null });
   }
 
   return { ok: true };
